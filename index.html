@@ -580,7 +580,7 @@ async function newProject(f){
   if(!f)return;
   Object.assign(S,{conv:null,pid:newId(),created:Date.now(),name:cleanName(f.name),vname:f.name||'',vsize:f.size||0,thumb:'',exp:null,
     impact:null,ball:null,apex:null,land:null,trail:[],mode:'impact',trimSet:false,landTimed:false,tin:0,tout:0,ctrl:null,sel:null,vc:null,cutA:null,cutB:null,trimmed:null});
-  S.card.score=null;lastJ='';
+  S.card.score=null;S.card.show=false;S.label='';lastJ='';
   showEditor();resetExportUI();syncControls();setVideo(f);
   $('saved').textContent='Saving…';
   try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
