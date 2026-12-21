@@ -270,6 +270,11 @@ progress{width:100%;height:10px;accent-color:var(--accent);margin-top:10px}
     <progress id="pg" value="0" max="1" hidden></progress>
     <p class="st" id="s4st" style="margin-top:10px"></p>
     <video id="out" controls playsinline hidden></video>
+    <div id="sndRow" hidden style="margin-top:10px">
+      <label class="f">Sound timing <span id="sndV"></span></label>
+      <div class="row" style="align-items:center"><button id="sndE">Earlier</button><button id="sndL">Later</button><button id="snd0">Reset</button></div>
+      <p class="st" style="margin-top:6px">Hear the hit before you see it? Tap Later. This is remembered for your next exports.</p>
+    </div>
     <div class="row" style="margin-top:10px"><button id="save" class="go" hidden>Save video</button></div>
   </section>
 </aside>
@@ -569,7 +574,7 @@ async function deleteProject(p){
   if(p.vc&&p.vc.id&&AS){try{await AS.delete(p.vc.id)}catch(e){}}
   renderHome();
 }
-function resetExportUI(){$('out').hidden=true;$('save').hidden=true;$('s4st').textContent='';$('pg').hidden=true;if(S.out){URL.revokeObjectURL(S.out.url);S.out=null}}
+function resetExportUI(){$('sndRow').hidden=true;$('out').hidden=true;$('save').hidden=true;$('s4st').textContent='';$('pg').hidden=true;if(S.out){URL.revokeObjectURL(S.out.url);S.out=null}}
 function showEditor(){$('home').hidden=true;$('editor').hidden=false;$('pname').value=S.name;$('saved').textContent='';resetZ&&0;scrollTo(0,0)}
 function setVideo(blob){
   S.src=blob;$('conv').hidden=true;
@@ -1168,7 +1173,8 @@ $('exp').onclick=async()=>{
   if(!S.land||S.exporting)return;
   const st=$('s4st');st.className='st';
   if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){st.textContent="This browser can't record video. Try Chrome or Safari.";return}
-  S.exporting=true;S.mode=null;vid.pause();ui();
+  S.exporting=true;S.mode=null;vid.pause();ui();$('sndRow').hidden=true;
+  if(S.sync){try{await FF.deleteFile(S.sync.rp)}catch(e){}S.sync=null}
   $('out').hidden=true;$('save').hidden=true;
   const pg=$('pg');pg.hidden=false;pg.value=0;st.textContent='Getting ready…';
   const ev=document.createElement('video');ev.playsInline=true;ev.preload='auto';ev.src=S.url;
@@ -1184,7 +1190,8 @@ $('exp').onclick=async()=>{
     const T0=S.tin,T1=Math.min(S.tout,ev.duration),span=Math.max(.1,T1-T0);
     await new Promise(r=>{ev.addEventListener('seeked',r,{once:true});ev.currentTime=T0});
     let thumbT=S.impact!=null?S.impact+S.hang+.15:T0+(T1-T0)/2,newThumb='';
-    const draw=t=>{g.drawImage(ev,0,0,W,H);drawTracer(g,W,H,t);drawCard(g,W,H,t,T0);pg.value=clamp((t-T0)/span,0,1);if(!newThumb&&t>=thumbT)newThumb=makeThumb(c,null)};
+    const marks=[];let r0=0;
+    const draw=t=>{if(r0)marks.push([performance.now()-r0,t]);g.drawImage(ev,0,0,W,H);drawTracer(g,W,H,t);drawCard(g,W,H,t,T0);pg.value=clamp((t-T0)/span,0,1);if(!newThumb&&t>=thumbT)newThumb=makeThumb(c,null)};
     draw(T0);
     const stream=c.captureStream(60);
     if(dest)for(const tr of dest.stream.getAudioTracks())stream.addTrack(tr);
@@ -1193,24 +1200,24 @@ $('exp').onclick=async()=>{
     const chunks=[];rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
     const stopped=new Promise(r=>rec.onstop=r);
     st.textContent='Recording… keep this tab open.';
-    rec.start(250);if(actx)await actx.resume();
+    rec.start(250);r0=performance.now();if(actx)await actx.resume();
     let fin;const ended=new Promise(r=>fin=r);ev.addEventListener('ended',()=>fin(),{once:true});
     await ev.play();
     if('requestVideoFrameCallback' in ev){const loop=(n,md)=>{draw(md.mediaTime);if(md.mediaTime>=T1||ev.ended)fin();else ev.requestVideoFrameCallback(loop)};ev.requestVideoFrameCallback(loop)}
     else{const loop=()=>{draw(ev.currentTime);if(ev.currentTime>=T1||ev.ended)fin();else requestAnimationFrame(loop)};requestAnimationFrame(loop)}
     await ended;ev.pause();await new Promise(r=>setTimeout(r,120));
     rec.stop();await stopped;
-    const type=(rec.mimeType||mime||'video/webm').split(';')[0],ext=type.includes('mp4')?'mp4':'webm';
-    const blob=new Blob(chunks,{type});
+    const type=(rec.mimeType||mime||'video/webm').split(';')[0];let ext=type.includes('mp4')?'mp4':'webm';
+    let blob=new Blob(chunks,{type});
+    try{const fixed=await syncSound(blob,ext,marks,T0,span,st,pg);if(fixed)blob=fixed}catch(e){}
     if(S.out)URL.revokeObjectURL(S.out.url);
+    if(blob.type==='video/mp4')ext='mp4';
     S.out={blob,ext,url:URL.createObjectURL(blob)};
     const o=$('out');o.src=S.out.url;o.hidden=false;pg.value=1;
     if(newThumb)S.thumb=newThumb;
     st.textContent='Saving to your videos…';
-    let exp=null;const old=S.exp;
-    if(AS&&blob.size<=32*1048576){try{const r=await AS.upload(blob,{type:ext==='mp4'?'video/mp4':'video/webm'});exp={kind:'asset',id:r.id,ext,size:blob.size,at:Date.now()}}catch(e){}}
-    if(!exp&&await idbPut('exports',S.pid,blob))exp={kind:'idb',id:S.pid,ext,size:blob.size,at:Date.now()};
-    if(exp){if(old&&old.kind==='asset'&&exp.kind==='asset'&&old.id!==exp.id&&AS)AS.delete(old.id).catch(()=>{});S.exp=exp;await autosave(true)}
+    const exp=await storeExport(blob,ext);
+    $('sndRow').hidden=!S.sync;sndShow();
     const kept=exp?' Saved to your videos.':'';
     const dl=await getDL();
     if(dl){$('save').hidden=false;st.className='st ok';st.textContent=`Done: ${(blob.size/1048576).toFixed(1)} MB ${ext.toUpperCase()}.${kept} Check it, then save it to your device.`}
@@ -1219,6 +1226,94 @@ $('exp').onclick=async()=>{
   }catch(e){st.textContent='Export failed: '+(e&&e.message?e.message:'unknown error')+'. Try again, or try another browser.'}
   finally{S.exporting=false;ev.pause();ev.removeAttribute('src');ev.load();if(actx)actx.close().catch(()=>{});ui()}
 };
+/* Puts the clip's original sound back under the recorded frames, lined up to when each frame was drawn,
+   so the strike is heard on the frame it's seen. */
+async function syncSound(rec,ext,marks,T0,span,st,pg){
+  if(!S.src)return null;
+  st.textContent='Lining up the sound…';
+  await loadFF(m=>st.textContent=m,v=>pg.value=v);
+  const path=await mountSrc(S.src);
+  const info=(await ffRun(['-hide_banner','-i',path])).join('\n');
+  if(!/Audio:/.test(info))return null;
+  const rp='/rec.'+ext;
+  await FF.writeFile(rp,new Uint8Array(await rec.arrayBuffer()));
+  const FPS=60,N=48,P=N*N;
+  // tiny grayscale copies of each frame, 60 per second
+  const frames=async(args)=>{
+    await ffRun(['-hide_banner',...args,'-an','-vf',`fps=${FPS},scale=${N}:${N},format=gray`,'-f','rawvideo','-y','/m.raw']);
+    const b=await FF.readFile('/m.raw');try{await FF.deleteFile('/m.raw')}catch(e){}
+    return {b,n:Math.floor(b.length/P)};
+  };
+  try{
+    let D=null;
+    const mid=S.impact!=null?S.impact:T0+span/2;
+    const a=Math.max(T0,mid-1.5),bEnd=Math.min(T0+span,mid+1.5),len=bEnd-a,M=1;
+    if(len>.8){
+      const sF=await frames(['-ss',a.toFixed(3),'-t',len.toFixed(3),'-i',path]);
+      const rs=Math.max(0,a-T0-M);
+      const rF=await frames(['-ss',rs.toFixed(3),'-t',(len+2*M).toFixed(3),'-i',rp]);
+      // compare only the pixels that move most in the original (the golfer and club)
+      const vr=new Float32Array(P);
+      for(let k=0;k<P;k++){let m=0;for(let i=0;i<sF.n;i++)m+=sF.b[i*P+k];m/=sF.n;let v=0;for(let i=0;i<sF.n;i++){const d=sF.b[i*P+k]-m;v+=d*d}vr[k]=v}
+      const th=[...vr].sort((x,y)=>y-x)[Math.floor(P*.15)];const px=[];for(let k=0;k<P;k++)if(vr[k]>=th&&vr[k]>0)px.push(k);
+      const sc=[];let best=1e18,bl=-1;
+      if(px.length>20)for(let L=0;L+sF.n<=rF.n;L++){
+        let sum=0;
+        for(let i=0;i<sF.n;i++){const o=i*P,q=(i+L)*P;for(const k of px){const d=sF.b[o+k]-rF.b[q+k];sum+=d<0?-d:d}}
+        sc[L]=sum/(sF.n*px.length);if(sc[L]<best){best=sc[L];bl=L}
+      }
+      if(bl>=0){
+        const srt=[...sc].sort((x,y)=>x-y),med=srt[Math.floor(srt.length/2)];
+        let second=1e18;for(let L=0;L<sc.length;L++)if(Math.abs(L-bl)>6&&sc[L]<second)second=sc[L];
+        if(best<med*.75&&best<second*.92){
+          let f=0;const c0=sc[bl-1],c2=sc[bl+1];if(c0!=null&&c2!=null){const den=c0-2*best+c2;if(den>0)f=.5*(c0-c2)/den}
+          D=T0-a+rs+(bl+f)/FPS;
+        }
+      }
+    }
+    if(D==null){
+      const off=marks.map(([w,t])=>w/1000-(t-T0)).filter(v=>v>-1&&v<5).sort((x,y)=>x-y);
+      if(off.length<10)return null;D=off[Math.floor(off.length/2)];
+    }
+    window.__syncD=D;
+    S.sync={rp,path,T0,span,D,size:rec.size};
+    return await muxSound();
+  }catch(e){S.sync=null;try{await FF.deleteFile(rp)}catch(x){}throw e}
+}
+let NUDGE=0;try{NUDGE=+localStorage.getItem('tracerNudge')||0}catch(e){}
+async function muxSound(){
+  const y=S.sync;if(!y)return null;
+  const D=y.D+NUDGE,T0=y.T0;
+  const pre=D<0?['-ss',(T0-D).toFixed(3)]:['-itsoffset',D.toFixed(3),'-ss',T0.toFixed(3)];
+  await ffRun(['-hide_banner','-i',y.rp,...pre,'-t',y.span.toFixed(3),'-i',y.path,
+    '-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a','aac','-b:a','192k','-movflags','+faststart','-y','/sync.mp4']);
+  const out=await FF.readFile('/sync.mp4');try{await FF.deleteFile('/sync.mp4')}catch(e){}
+  if(!out||out.length<y.size*.5)return null;
+  return new Blob([out],{type:'video/mp4'});
+}
+async function storeExport(blob,ext){
+  let exp=null;const old=S.exp;
+  if(AS&&blob.size<=32*1048576){try{const r=await AS.upload(blob,{type:ext==='mp4'?'video/mp4':'video/webm'});exp={kind:'asset',id:r.id,ext,size:blob.size,at:Date.now()}}catch(e){}}
+  if(!exp&&await idbPut('exports',S.pid,blob))exp={kind:'idb',id:S.pid,ext,size:blob.size,at:Date.now()};
+  if(exp){if(old&&old.kind==='asset'&&exp.kind==='asset'&&old.id!==exp.id&&AS)AS.delete(old.id).catch(()=>{});S.exp=exp;await autosave(true)}
+  return exp;
+}
+function sndShow(){const v=Math.round(NUDGE*1000);$('sndV').textContent=v?`${v>0?'+':''}${(v/1000).toFixed(2)} s ${v>0?'later':'earlier'}`:'auto'}
+let sndBusy=false;
+async function sndSet(v){
+  if(sndBusy||!S.sync||S.exporting)return;sndBusy=true;
+  NUDGE=Math.round(v*100)/100;try{localStorage.setItem('tracerNudge',String(NUDGE))}catch(e){}sndShow();
+  const st=$('s4st');st.className='st';st.textContent='Re-lining the sound…';
+  for(const b of ['sndE','sndL','snd0','save'])$(b).disabled=true;
+  try{
+    const b=await muxSound();if(!b)throw new Error('mux');
+    const o=$('out'),t=o.currentTime||0;if(S.out)URL.revokeObjectURL(S.out.url);
+    S.out={blob:b,ext:'mp4',url:URL.createObjectURL(b)};o.src=S.out.url;o.currentTime=t;
+    await storeExport(b,'mp4');st.className='st ok';st.textContent='Sound moved. Play it to check, then save.';
+  }catch(e){st.textContent='Couldn’t move the sound. Try exporting again.'}
+  finally{sndBusy=false;for(const b of ['sndE','sndL','snd0','save'])$(b).disabled=false}
+}
+$('sndE').onclick=()=>sndSet(NUDGE-.05);$('sndL').onclick=()=>sndSet(NUDGE+.05);$('snd0').onclick=()=>sndSet(0);
 $('save').onclick=async()=>{
   const dl=await getDL(),st=$('s4st');if(!dl)return;
   if(!S.out&&S.exp){st.textContent='Preparing…';const b=await exportBlob(S.exp);if(b)S.out={blob:b,ext:S.exp.ext,url:URL.createObjectURL(b)}}
