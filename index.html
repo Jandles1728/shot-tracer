@@ -274,6 +274,7 @@ details.wmap summary{font-weight:600;cursor:pointer;min-height:32px;display:flex
     </span>
     <label class="f">Your score on the hole</label>
     <div class="row" style="align-items:center"><button id="sMinus" aria-label="Lower score">−</button><span id="sVal" class="big">–</span><button id="sPlus" aria-label="Raise score">+</button><span id="sTerm" class="st"></span></div>
+    <p class="st" id="cardNote" style="margin-top:4px"></p>
     <span class="trio two">
       <span><label class="f" for="when">Show score</label><select id="when"><option value="end">After it lands</option><option value="always">Whole clip</option><option value="hide">Don't show</option></select></span>
       <span><label class="f" for="pos">Position</label><select id="pos"><option value="tl">Top left</option><option value="tr">Top right</option><option value="bl">Bottom left</option></select></span>
@@ -638,7 +639,11 @@ async function newProject(f){
   if(!f)return;
   Object.assign(S,{conv:null,pid:newId(),created:Date.now(),name:cleanName(f.name),vname:f.name||'',vsize:f.size||0,thumb:'',exp:null,
     impact:null,ball:null,apex:null,land:null,trail:[],mode:'impact',trimSet:false,landTimed:false,tin:0,tout:0,ctrl:null,dir:0,bend:0,fit:null,sel:null,vc:null,cutA:null,cutB:null,trimmed:null});
-  S.card.score=null;S.card.show=false;S.label='';S.map={show:false,shape:'straight',img:null,tee:null,green:null,land:null,carry:null,yds:null,par:null};if(typeof mapLoad==='function')mapLoad();lastJ='';
+  // carry the scorecard on to the next shot until the hole is finished (a score entered); otherwise start clean
+  {const prev=Object.values(lsAll()).filter(p=>p&&p.id!==S.pid&&p.set&&p.set.card).sort((a,b)=>(b.created||0)-(a.created||0))[0],pc=prev&&prev.set.card;
+   if(pc&&pc.show&&pc.score==null){Object.assign(S.card,{course:pc.course,hole:pc.hole,player:pc.player||'',toPar:pc.toPar||'',pos:pc.pos||S.card.pos,when:pc.when||S.card.when,shot:Math.min(15,(pc.shot||1)+1),score:null,show:true});S.carried=true}
+   else{S.card.score=null;S.card.show=false;S.card.shot=1;S.carried=false}}
+  S.label='';S.map={show:false,shape:'straight',img:null,tee:null,green:null,land:null,carry:null,yds:null,par:null};if(typeof mapLoad==='function')mapLoad();lastJ='';
   showEditor();resetExportUI();syncControls();setVideo(f);
   $('saved').textContent='Saving…';
   try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
@@ -653,7 +658,7 @@ async function openProject(p){
   S.dir=0;S.bend=0;
   for(const k of ['ctrl','dir','bend','impact','ball','land','apex','tin','tout','trimSet','landTimed','hang','color','width','fade','tail','height','follow','style','label'])if(k in st)S[k]=st[k];
   S.trail=Array.isArray(st.trail)?st.trail:[];
-  if(st.card)Object.assign(S.card,st.card);
+  S.carried=false;if(st.card)Object.assign(S.card,st.card);
   S.map={show:false,shape:'straight',img:null,tee:null,green:null,land:null,carry:null,yds:null,par:null,...(st.map||{})};if(typeof mapLoad==='function')mapLoad();
   if(S.land&&!S.apex)setApex();
   if(S.land)applyFit();
@@ -922,10 +927,12 @@ const getCourse=id=>SAVED[id]||BUILT.find(c=>c.id===id)||null;
 const editCourse=id=>{if(!SAVED[id]){const b=getCourse(id);SAVED[id]=JSON.parse(JSON.stringify(b))}return SAVED[id]};
 function term(sc,par){if(sc==null||!par)return '';if(sc===1)return 'Hole in one';const d=sc-par;return d<=-3?'Albatross':d===-2?'Eagle':d===-1?'Birdie':d===0?'Par':d===1?'Bogey':d===2?'Double bogey':d===3?'Triple bogey':'+'+d}
 function rr(ctx,x,y,w,h,r){ctx.beginPath();ctx.roundRect?ctx.roundRect(x,y,w,h,r):ctx.rect(x,y,w,h)}
-function drawCard(ctx,W,H,t,t0){
+function drawCard(ctx,W,H,t,t0,t1){
   const c=S.card;if(!c.show)return;const co=getCourse(c.course);if(!co)return;
   const i=c.hole-1,par=co.par[i],yds=co.yds[i],u=Math.min(W,H*.5625)/1080;
-  const a0=t0==null?1:clamp((t-t0)/.35,0,1);if(a0<=0)return;
+  // shot 1 fades in; later shots stay solid so the clips join up; the clip where you enter your score fades out at the end
+  const aIn=t0==null||(c.shot||1)>1?1:clamp((t-t0)/.35,0,1),aOut=t1==null||c.score==null?1:clamp((t1-t)/.35,0,1);
+  const a0=Math.min(aIn,aOut);if(a0<=0)return;
   const showS=c.score!=null&&c.when!=='hide'&&(c.when==='always'||(S.impact!=null&&S.land&&t>=S.impact+S.hang+.2));
   const aS=showS?(c.when==='always'?1:clamp((t-S.impact-S.hang-.2)/.3,0,1)):0;
   const NAVY='rgba(10,27,54,.95)',NAVY2='#16365f',RED='#d0142c',WHITE='#fff',SOFT='#b8c6dd';
@@ -1295,7 +1302,7 @@ function cardUI(){
   $('cShow').checked=C.show;holeSel.value=C.hole;$('when').value=C.when;$('pos').value=C.pos;
   $('par').value=co&&co.par[i]||'';$('yds').value=co&&co.yds[i]||'';
   const custom=!BUILT.some(b=>b.id===C.course);$('cName').hidden=!custom;if(custom)$('cName').value=co.name;
-  $('plyr').value=C.player||'';$('toPar').value=C.toPar||'';$('shVal').textContent=C.shot||1;
+  $('cardNote').textContent=!C.show?'':C.score!=null?'Hole finished: the banner fades out at the end of this clip, and your next video starts fresh.':(C.shot||1)>1?`Shot ${C.shot}: the banner stays solid the whole clip.${S.carried?' Carried on from your last video.':''} Enter your score on the last shot of the hole.`:'Shot 1: the banner fades in, then stays on into your next video. Enter your score on the last shot of the hole.';$('plyr').value=C.player||'';$('toPar').value=C.toPar||'';$('shVal').textContent=C.shot||1;
   $('sVal').textContent=C.score??'–';$('sTerm').textContent=term(C.score,co&&co.par[i]);
 }
 const cardSave=()=>{if(typeof mapUI==='function')setTimeout(mapUI,0);cardUI();savePrefs()};
@@ -1369,7 +1376,7 @@ $('exp').onclick=async()=>{
     await new Promise(r=>{ev.addEventListener('seeked',r,{once:true});ev.currentTime=T0});
     let thumbT=S.impact!=null?S.impact+S.hang+.15:T0+(T1-T0)/2,newThumb='';
     const marks=[];let r0=0;
-    const draw=t=>{if(r0)marks.push([performance.now()-r0,t]);g.drawImage(ev,0,0,W,H);drawTracer(g,W,H,t);drawCard(g,W,H,t,T0);drawMap(g,W,H,t);pg.value=clamp((t-T0)/span,0,1);if(!newThumb&&t>=thumbT)newThumb=makeThumb(c,null)};
+    const draw=t=>{if(r0)marks.push([performance.now()-r0,t]);g.drawImage(ev,0,0,W,H);drawTracer(g,W,H,t);drawCard(g,W,H,t,T0,T1);drawMap(g,W,H,t);pg.value=clamp((t-T0)/span,0,1);if(!newThumb&&t>=thumbT)newThumb=makeThumb(c,null)};
     draw(T0);
     const stream=c.captureStream(60);
     if(dest)for(const tr of dest.stream.getAudioTracks())stream.addTrack(tr);
