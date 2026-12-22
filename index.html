@@ -724,13 +724,19 @@ function nearS(P,C,E,q){const ar=AR();let bs=0,bd=1e9;for(let s=0;s<=1.0001;s+=.
 // AI fit: the smooth curve from the ball to the landing spot that best matches the tracked ball
 function applyFit(){
   const tr=S.trail;if(!S.ball||!S.land||tr.length<3){S.fitC=null;S.tfit=null;return}
-  const ar=AR(),P=S.ball,E=S.land,L=tr[tr.length-1],a=tr[Math.min(3,tr.length-1)];
+  const ar=AR(),P=S.ball,E=S.land,L=tr[tr.length-1],a=tr[Math.min(3,tr.length-1)],n=tr.length-1;
+  // did the ball leave through the top of the frame while still rising?
+  const exitTop=L.y<.07&&L.y<tr[Math.max(0,n-5)].y-.002;
+  const use=tr.filter((q,i)=>i&&q.y>.035);
   const a0=Math.atan2(a.y-P.y,(a.x-P.x)*ar);let best=null;
   for(let da=-.2;da<=.2001;da+=.05){const ang=a0+da,ux=Math.cos(ang),uy=Math.sin(ang);
-    for(let d=.05;d<=4;d+=.025){const C={x:P.x+ux*d/ar,y:P.y+uy*d};let err=0;
-      for(let i=1;i<tr.length;i++){const q=tr[i];let bd=1e9;for(let s=0;s<=1.0001;s+=.025){const b=bez(P,C,E,s),dd=(b.x-q.x)*(b.x-q.x)*ar*ar+(b.y-q.y)*(b.y-q.y);if(dd<bd)bd=dd}err+=bd}
+    for(let d=.05;d<=6;d+=.025){const C={x:P.x+ux*d/ar,y:P.y+uy*d};
+      if(exitTop){let top=1;for(let s=0;s<=1.0001;s+=.02){const y=bez(P,C,E,s).y;if(y<top)top=y}if(top>-.12)continue}
+      let err=0;
+      for(const q of use){let bd=1e9;for(let s=0;s<=1.0001;s+=.025){const b=bez(P,C,E,s),dd=(b.x-q.x)*(b.x-q.x)*ar*ar+(b.y-q.y)*(b.y-q.y);if(dd<bd)bd=dd}err+=bd}
       if(!best||err<best.err)best={err,C}}}
-  S.fitC=best.C;S.tfit={t:L.t,x:L.x,y:L.y};
+  if(!best){S.fitC=null;S.tfit=null;return}
+  S.fitC=best.C;S.tfit={t:L.t,x:L.x,y:L.y,exitTop};
 }
 const hseg=(q,y0,y1,m0,m1)=>{const q2=q*q,q3=q2*q;return (2*q3-3*q2+1)*y0+(q3-2*q2+q)*m0+(-2*q3+3*q2)*y1+(q3-q2)*m1};
 // how far along the curve the ball is at time t: passes through the tracked point at its tracked time
@@ -738,14 +744,42 @@ function progress(t,L){
   const p=clamp((t-S.impact)/S.hang,0,1),C=manualC();L=L||arcTab(S.ball,C,S.land);
   const plain=herm(p,1.3,1);
   if(!(S.follow&&S.trail.length>=3))return plain;
-  const pts=S.trail.map((q,i)=>({x:(q.t-S.impact)/S.hang,y:i?s2a(L,nearS(S.ball,C,S.land,q)):0}));
+  const key=S.trail.length+'|'+S.hang+'|'+S.impact+'|'+C.x+','+C.y+'|'+S.land.x+','+S.land.y;
+  if(S._pk!==key){S._pk=key;S._pf=timeFit(C,L)}
+  return S._pf?clamp(S._pf(p),0,1):plain;
+}
+// smooth timing: through the tracked ball (points that sit on the curve, well inside the frame), then on to the landing
+function timeFit(C,L){
+  const ar=AR();let pts=[{x:0,y:0}];
+  for(let i=1;i<S.trail.length;i++){const q=S.trail[i];
+    if(q.y<.004||q.y>.996||q.x<.004||q.x>.996)continue;
+    const s=nearS(S.ball,C,S.land,q),b=bez(S.ball,C,S.land,s);
+    if(Math.hypot((b.x-q.x)*ar,b.y-q.y)>.035)continue;
+    pts.push({x:(q.t-S.impact)/S.hang,y:s2a(L,s)});
+  }
+  if(pts.length<4)return null;
   for(let i=1;i<pts.length;i++)pts[i].y=Math.max(pts[i].y,pts[i-1].y);
-  const n=pts.length-1,last=pts[n];
-  if(!(last.x>.02&&last.x<.95&&last.y>.005&&last.y<.98))return plain;
-  if(p<=last.x){for(let i=1;i<=n;i++)if(p<=pts[i].x){const a=pts[i-1],b=pts[i],f=(p-a.x)/((b.x-a.x)||1);return a.y+(b.y-a.y)*f}return last.y}
-  // after the tracked part: carry on at the tracked speed and arrive at a steady pace (no braking into the landing)
-  const k=pts[Math.max(0,n-4)],m0=(last.y-k.y)/((last.x-k.x)||1),w=1-last.x,h=1-last.y;
-  return clamp(hseg((p-last.x)/w,last.y,1,clamp(m0*w,.3*h,2.5*h),1.05*h),0,1);
+  const x1=pts[pts.length-1].x;if(!(x1>.02&&x1<.95)||pts[pts.length-1].y<.005||pts[pts.length-1].y>.98)return null;
+  // even out frame-to-frame tracking noise, then keep a few knots
+  const many=pts.length>=15,R=many?2:1,step=many?3:1;
+  const sm=pts.map((q,i)=>{if(i<=1||i===pts.length-1)return q;let a=0,n=0;for(let k=Math.max(1,i-R);k<=Math.min(pts.length-1,i+R);k++){a+=pts[k].y;n++}return {x:q.x,y:a/n}});
+  for(let i=1;i<sm.length;i++)sm[i].y=Math.max(sm[i].y,sm[i-1].y+1e-5);
+  const K=[sm[0]];for(let i=step;i<sm.length-1;i+=step)K.push(sm[i]);K.push(sm[sm.length-1]);
+  const last=K[K.length-1];
+  // ball left through the top: the peak is out of view, so time it near the middle of the flight
+  if(S.tfit&&S.tfit.exitTop){let sa=0,top=1;for(let s=0;s<=1.0001;s+=.01){const y=bez(S.ball,C,S.land,s).y;if(y<top){top=y;sa=s}}
+    const ua=s2a(L,sa),pa=Math.max(last.x+.08,.5);if(ua>last.y+.01&&pa<.9)K.push({x:pa,y:ua})}
+  K.push({x:1,y:1});
+  return monoSpline(K,1.25);
+}
+// monotone cubic through the knots (no overshoot, no speed jumps); endMul sets the arrival pace
+function monoSpline(K,endMul){
+  const n=K.length,d=[],m=[];
+  for(let i=0;i<n-1;i++)d.push((K[i+1].y-K[i].y)/((K[i+1].x-K[i].x)||1e-6));
+  m[0]=d[0];m[n-1]=d[n-2]*endMul;
+  for(let i=1;i<n-1;i++)m[i]=d[i-1]*d[i]<=0?0:(d[i-1]+d[i])/2;
+  for(let i=0;i<n-1;i++){if(d[i]===0){m[i]=m[i+1]=0;continue}const a=m[i]/d[i],b=m[i+1]/d[i],h=a*a+b*b;if(h>9){const t=3/Math.sqrt(h);m[i]=t*a*d[i];m[i+1]=t*b*d[i]}}
+  return x=>{let i=0;while(i<n-2&&x>K[i+1].x)i++;const w=K[i+1].x-K[i].x||1e-6,q=clamp((x-K[i].x)/w,0,1);return hseg(q,K[i].y,K[i+1].y,m[i]*w,m[i+1]*w)};
 }
 function shapeEnds(){const T=tail();return T?{P:T.P,C:T.C,E:T.E}:(S.ball&&S.land&&S.apex?{P:S.ball,C:manualC(),E:S.land}:null)}
 function shapePos(){const k=shapeEnds();if(!k)return null;
