@@ -265,6 +265,30 @@ progress{width:100%;height:10px;accent-color:var(--accent);margin-top:10px}
     </span>
     <p style="margin-top:10px">The Home Course (all main tees) and Lake Spanaway (Black tees) are built in. For another course, choose New course and type the par and yards as you go; it's saved for next time. Par and yards are editable on any course.</p>
   </section>
+  <section id="s6" class="off">
+    <h3>Hole map</h3>
+    <label class="f chk"><input type="checkbox" id="mShow"> Show the hole map on the video</label>
+    <p class="st" style="margin-top:4px;font-weight:500">A small map in the corner. The shot draws on it as the ball flies, then shows how far it went and what's left to the pin.</p>
+    <span class="trio two">
+      <span><label class="f" for="mShape">Hole layout</label><select id="mShape"><option value="straight">Straight</option><option value="left">Dogleg left</option><option value="right">Dogleg right</option><option value="pic">My picture</option></select></span>
+      <span><label class="f" for="mPar">Par</label><input type="number" id="mPar" min="3" max="6" inputmode="numeric"></span>
+    </span>
+    <label class="f" for="mPos">Position</label>
+    <select id="mPos"><option value="auto">Top right (moves left if the tracer is in the way)</option><option value="tr">Always top right</option><option value="tl">Always top left</option></select>
+    <div id="mPicRow" hidden>
+      <div class="row" style="margin-top:8px"><button id="mPicBtn">Add picture of the hole</button><input type="file" id="mPic" accept="image/*" hidden></div>
+      <p style="margin-top:6px">A screenshot of the hole from above works best (Google Maps or your GPS app), tee at the bottom.</p>
+      <div class="row" style="margin-top:6px"><button id="mTee">Set tee</button><button id="mGreen">Set green</button></div>
+    </div>
+    <span class="trio two">
+      <span><label class="f" for="mYds">Hole yards</label><input type="number" id="mYds" min="50" max="800" inputmode="numeric"></span>
+      <span><label class="f" for="mCarry">Shot yards</label><input type="number" id="mCarry" min="10" max="450" inputmode="numeric"></span>
+    </span>
+    <label class="f">Where it landed</label>
+    <canvas id="mEd" width="300" height="420" style="width:100%;max-width:300px;border-radius:10px;touch-action:none;display:block;background:#1d4a24"></canvas>
+    <p class="st" id="mInfo" style="margin-top:6px"></p>
+    <div class="row" style="margin-top:6px"><button id="mAuto">Reset landing</button></div>
+  </section>
   <section id="s4" class="off">
     <h3>Export</h3>
     <p>Export starts 3 s before impact and ends 2.5 s after the ball lands. To change that, scrub the video and tap Start here or End here. It records in real time, so keep this tab open.</p>
@@ -291,7 +315,7 @@ progress{width:100%;height:10px;accent-color:var(--accent);margin-top:10px}
 const $=id=>document.getElementById(id);
 const vid=$('vid'),ov=$('ov'),box=$('box'),scrub=$('scrub');
 const COLORS=['#ff3b30','#ffd60a','#ffffff','#32d7ff','#ff2d95','#34c759'];
-const S={url:null,name:'clip',impact:null,ball:null,apex:null,land:null,trail:[],hang:4.5,color:'#ff3b30',width:1.7,fade:1,tail:.2,height:.7,follow:true,style:'solid',card:{show:false,course:'lake-spanaway',hole:1,score:null,when:'end',pos:'tl'},label:'',dir:0,bend:0,mode:null,drag:null,exporting:false,scrubbing:false,out:null};
+const S={url:null,name:'clip',impact:null,ball:null,apex:null,land:null,trail:[],hang:4.5,color:'#ff3b30',width:1.7,fade:1,tail:.2,height:.7,follow:true,style:'solid',card:{show:false,course:'lake-spanaway',hole:1,score:null,when:'end',pos:'tl'},label:'',dir:0,bend:0,map:{show:false,shape:'straight',img:null,tee:null,green:null,land:null,carry:null,yds:null,par:null},mode:null,drag:null,exporting:false,scrubbing:false,out:null};
 try{const p=JSON.parse(localStorage.getItem('tracerPrefs2')||'{}');for(const k of ['hang','color','width','label','fade','height','follow','style','card','tail'])if(p[k]!=null)S[k]=p[k]}catch(e){}
 const savePrefs=()=>{try{localStorage.setItem('tracerPrefs2',JSON.stringify({hang:S.hang,color:S.color,width:S.width,label:S.label,fade:S.fade,height:S.height,follow:S.follow,style:S.style,card:S.card,tail:S.tail}))}catch(e){}};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -331,7 +355,7 @@ const newId=()=>'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,7
 const cleanName=n=>(n||'clip').replace(/\.[^.]+$/,'').replace(/[^\w\- ]+/g,'').trim()||'clip';
 function snapshot(){
   return {id:S.pid,name:S.name,created:S.created||Date.now(),videoName:S.vname||'',videoSize:S.vsize||0,thumb:S.thumb||'',exp:S.exp||null,conv:S.conv||null,vc:S.vc||null,trimmed:S.trimmed||null,
-    set:{impact:S.impact,ball:S.ball,land:S.land,apex:S.apex,trail:S.trail,tin:S.tin||0,tout:S.tout||0,trimSet:!!S.trimSet,landTimed:!!S.landTimed,ctrl:S.ctrl||null,dir:S.dir||0,bend:S.bend||0,hang:S.hang,color:S.color,width:S.width,fade:S.fade,tail:S.tail,height:S.height,follow:S.follow,style:S.style,label:S.label,card:{...S.card}}};
+    set:{impact:S.impact,ball:S.ball,land:S.land,apex:S.apex,trail:S.trail,tin:S.tin||0,tout:S.tout||0,trimSet:!!S.trimSet,landTimed:!!S.landTimed,ctrl:S.ctrl||null,dir:S.dir||0,bend:S.bend||0,hang:S.hang,color:S.color,width:S.width,fade:S.fade,tail:S.tail,height:S.height,follow:S.follow,style:S.style,label:S.label,card:{...S.card},map:{...S.map}}};
 }
 let lastJ='';
 async function autosave(force){
@@ -343,7 +367,7 @@ async function autosave(force){
 setInterval(()=>{if(!$('editor').hidden&&!S.exporting)autosave()},1500);
 function makeThumb(src,t){
   try{const W=240,H=Math.round(W*(src.videoHeight||src.height)/(src.videoWidth||src.width))||320,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
-    g.drawImage(src,0,0,W,H);if(t!=null){drawTracer(g,W,H,t);drawCard(g,W,H,t,null)}return c.toDataURL('image/jpeg',.6)}catch(e){return ''}
+    g.drawImage(src,0,0,W,H);if(t!=null){drawTracer(g,W,H,t);drawCard(g,W,H,t,null);drawMap(g,W,H,t)}return c.toDataURL('image/jpeg',.6)}catch(e){return ''}
 }
 
 /* ---------- converter (ffmpeg in the browser) ---------- */
@@ -589,7 +613,7 @@ async function newProject(f){
   if(!f)return;
   Object.assign(S,{conv:null,pid:newId(),created:Date.now(),name:cleanName(f.name),vname:f.name||'',vsize:f.size||0,thumb:'',exp:null,
     impact:null,ball:null,apex:null,land:null,trail:[],mode:'impact',trimSet:false,landTimed:false,tin:0,tout:0,ctrl:null,dir:0,bend:0,fit:null,sel:null,vc:null,cutA:null,cutB:null,trimmed:null});
-  S.card.score=null;S.card.show=false;S.label='';lastJ='';
+  S.card.score=null;S.card.show=false;S.label='';S.map={show:false,shape:'straight',img:null,tee:null,green:null,land:null,carry:null,yds:null,par:null};if(typeof mapLoad==='function')mapLoad();lastJ='';
   showEditor();resetExportUI();syncControls();setVideo(f);
   $('saved').textContent='Saving…';
   try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
@@ -605,6 +629,7 @@ async function openProject(p){
   for(const k of ['ctrl','dir','bend','impact','ball','land','apex','tin','tout','trimSet','landTimed','hang','color','width','fade','tail','height','follow','style','label'])if(k in st)S[k]=st[k];
   S.trail=Array.isArray(st.trail)?st.trail:[];
   if(st.card)Object.assign(S.card,st.card);
+  S.map={show:false,shape:'straight',img:null,tee:null,green:null,land:null,carry:null,yds:null,par:null,...(st.map||{})};if(typeof mapLoad==='function')mapLoad();
   if(S.land&&!S.apex)setApex();
   if(S.land)applyFit();
   lastJ=JSON.stringify(snapshot());
@@ -943,7 +968,7 @@ const fmt=t=>(t||0).toFixed(2)+' s';
 function frame(){
   const g=ov.getContext('2d');g.clearRect(0,0,ov.width,ov.height);
   if(vid.readyState>0&&!$('stage').hidden){
-    drawTracer(g,ov.width,ov.height,vid.currentTime);drawCard(g,ov.width,ov.height,vid.currentTime,null);
+    drawTracer(g,ov.width,ov.height,vid.currentTime);drawCard(g,ov.width,ov.height,vid.currentTime,null);drawMap(g,ov.width,ov.height,vid.currentTime);
     if(vid.paused&&!S.exporting)drawHandles(g,ov.width,ov.height,(devicePixelRatio||1)/Z.s);
     $('tm').textContent=fmt(vid.currentTime);
     if(!S.scrubbing)scrub.value=vid.currentTime;
@@ -1216,6 +1241,7 @@ function ui(){
   $('s3').classList.toggle('off',!done||S.exporting);
   $('s4').classList.toggle('off',!done);
   $('s5').classList.toggle('off',!loaded||S.exporting);
+  $('s6').classList.toggle('off',!loaded||S.exporting);
   $('exp').disabled=S.exporting;$('new').disabled=S.exporting;
   $('tap').textContent=S.mode==='impact'?'Cancel':(has?'Re-mark ball':'Tap the ball');
   $('tapLand').textContent=S.mode==='land'?'Cancel':(S.land?'Re-mark landing':'Tap landing spot');
@@ -1253,7 +1279,7 @@ $('exp').onclick=async()=>{
     await new Promise(r=>{ev.addEventListener('seeked',r,{once:true});ev.currentTime=T0});
     let thumbT=S.impact!=null?S.impact+S.hang+.15:T0+(T1-T0)/2,newThumb='';
     const marks=[];let r0=0;
-    const draw=t=>{if(r0)marks.push([performance.now()-r0,t]);g.drawImage(ev,0,0,W,H);drawTracer(g,W,H,t);drawCard(g,W,H,t,T0);pg.value=clamp((t-T0)/span,0,1);if(!newThumb&&t>=thumbT)newThumb=makeThumb(c,null)};
+    const draw=t=>{if(r0)marks.push([performance.now()-r0,t]);g.drawImage(ev,0,0,W,H);drawTracer(g,W,H,t);drawCard(g,W,H,t,T0);drawMap(g,W,H,t);pg.value=clamp((t-T0)/span,0,1);if(!newThumb&&t>=thumbT)newThumb=makeThumb(c,null)};
     draw(T0);
     const stream=c.captureStream(60);
     if(dest)for(const tr of dest.stream.getAudioTracks())stream.addTrack(tr);
@@ -1376,6 +1402,166 @@ async function sndSet(v){
   finally{sndBusy=false;for(const b of ['sndE','sndL','snd0','save'])$(b).disabled=false}
 }
 $('sndE').onclick=()=>sndSet(NUDGE-.05);$('sndL').onclick=()=>sndSet(NUDGE+.05);$('snd0').onclick=()=>sndSet(0);
+
+/* ---------- Hole map: a small top-down hole in the corner; the shot draws on it as the ball flies ---------- */
+const MAPA=.62;
+const mapImg={key:null,img:null};
+function mapLoad(){const m=S.map;if(!m||!m.img){mapImg.key=null;mapImg.img=null;mapUI();return}
+  const src=m.img.kind==='asset'?blobURL(m.img.id):m.img.url;if(mapImg.key===src){mapUI();return}
+  const im=new Image();im.crossOrigin='anonymous';im.onload=()=>{if(mapImg.key===src){mapImg.img=im;mapUI();if(!S.exporting)ui()}};mapImg.key=src;mapImg.img=null;im.src=src;mapUI()}
+function mapAspect(){const m=S.map;return m.shape==='pic'&&mapImg.img?clamp(mapImg.img.naturalWidth/mapImg.img.naturalHeight,.45,1.6):MAPA}
+function holeInfo(){const m=S.map,co=getCourse(S.card.course),i=(S.card.hole||1)-1;
+  return {yds:m.yds||(co&&co.yds&&co.yds[i])||400,par:m.par||(co&&co.par&&co.par[i])||4}}
+function mapLine(){const m=S.map;
+  if(m.shape==='pic')return [m.tee||{x:.5,y:.9},m.green||{x:.5,y:.12}];
+  if(m.shape==='left')return [{x:.62,y:.9},{x:.62,y:.47},{x:.3,y:.13}];
+  if(m.shape==='right')return [{x:.38,y:.9},{x:.38,y:.47},{x:.7,y:.13}];
+  return [{x:.5,y:.9},{x:.5,y:.12}];}
+// distances use aspect-corrected units (map height = 1)
+function mLen(A,a,b){return Math.hypot((b.x-a.x)*A,b.y-a.y)}
+function mGeo(){const A=mapAspect(),pts=mapLine(),seg=[];let tot=0;for(let i=1;i<pts.length;i++){const l=mLen(A,pts[i-1],pts[i]);seg.push(l);tot+=l}
+  const h=holeInfo();return {A,pts,seg,tot,k:h.yds/(tot||1),h}}
+function mAt(G,d){let i=0;while(i<G.seg.length-1&&d>G.seg[i]){d-=G.seg[i];i++}
+  const a=G.pts[i],b=G.pts[i+1],l=G.seg[i]||1,f=d/l,tx=(b.x-a.x)*G.A/l,ty=(b.y-a.y)/l;
+  return {x:a.x+(b.x-a.x)*f,y:a.y+(b.y-a.y)*f,tx,ty}}
+function mapLand(){const m=S.map,G=mGeo();
+  if(m.land)return m.land;
+  const h=G.h,hang=S.land&&S.impact!=null?S.hang:7.5;
+  const carry=m.carry||(h.par===3?h.yds:clamp(Math.round(hang*30),40,h.yds));
+  const lat=S.land&&S.ball?clamp((S.land.x-S.ball.x)*60,-35,35):0;
+  const p=mAt(G,carry/G.k),nx=-p.ty,ny=p.tx;// to the right of the direction of play
+  return {x:p.x+nx*(lat/G.k)/G.A,y:p.y+ny*(lat/G.k)}}
+function mapStats(){const G=mGeo(),L=mapLand(),T=G.pts[0],Gr=G.pts[G.pts.length-1];
+  return {carry:Math.round(mLen(G.A,T,L)*G.k),pin:Math.round(mLen(G.A,L,Gr)*G.k),G,L}}
+// draws the hole into the rectangle (x,y,w,h); view = {z,cx,cy}: zoom about a map point
+function paintHole(g,x,y,w,h,view){
+  const m=S.map,G=mGeo(),A=G.A,z=view?view.z:1,cx=view?view.cx:.5,cy=view?view.cy:.5;
+  const X=v=>x+((v-cx)*z+.5)*w,Y=v=>y+((v-cy)*z+.5)*h,U=h*z;// U: one map-height unit in px
+  g.save();g.beginPath();g.rect(x,y,w,h);g.clip();
+  if(m.shape==='pic'&&mapImg.img){g.drawImage(mapImg.img,X(0),Y(0),w*z,h*z)}
+  else{
+    const bg=g.createLinearGradient(0,y,0,y+h);bg.addColorStop(0,'#2b6a2c');bg.addColorStop(1,'#245a25');g.fillStyle=bg;g.fillRect(x,y,w,h);
+    const pts=G.pts;g.lineJoin='round';g.lineCap='round';
+    const last=pts[pts.length-1],pre=pts[pts.length-2],ll=mLen(A,pre,last),cut=Math.max(0,(ll-.07)/ll);
+    const fe={x:pre.x+(last.x-pre.x)*cut,y:pre.y+(last.y-pre.y)*cut};
+    const fpath=()=>{g.beginPath();g.moveTo(X(pts[0].x),Y(pts[0].y-.06));for(let i=1;i<pts.length-1;i++)g.lineTo(X(pts[i].x),Y(pts[i].y));g.lineTo(X(fe.x),Y(fe.y))};
+    fpath();g.strokeStyle='#3d8636';g.lineWidth=.115*U;g.stroke();
+    fpath();g.strokeStyle='#4c9e42';g.lineWidth=.085*U;g.stroke();
+    g.fillStyle='#e9dcae';const bk=(bx,by,rx,ry)=>{g.beginPath();g.ellipse(X(bx),Y(by),rx*U,ry*U,0,0,Math.PI*2);g.fill()};
+    const dir=m.shape==='right'?-1:1;
+    bk(last.x+dir*.062/A,last.y+.022,.02,.014);bk(last.x-dir*.058/A,last.y-.03,.017,.012);
+    if(pts.length>2)bk(pts[1].x-dir*.075/A,pts[1].y-.015,.024,.016);else bk(pts[0].x+.07/A,pts[0].y-.42,.02,.026);
+    g.fillStyle='#5cb24e';const tb=pts[0];g.fillRect(X(tb.x)-.022*U,Y(tb.y)-.01*U,.044*U,.022*U);
+    g.fillStyle='#71c95f';g.beginPath();g.ellipse(X(last.x),Y(last.y),.05*U,.04*U,0,0,Math.PI*2);g.fill();
+  }
+  const gr=G.pts[G.pts.length-1];g.strokeStyle='#fff';g.lineWidth=Math.max(1,.006*U);g.beginPath();g.moveTo(X(gr.x),Y(gr.y));g.lineTo(X(gr.x),Y(gr.y)-.07*U);g.stroke();
+  g.fillStyle='#e2261d';g.beginPath();g.moveTo(X(gr.x),Y(gr.y)-.07*U);g.lineTo(X(gr.x)+.035*U,Y(gr.y)-.058*U);g.lineTo(X(gr.x),Y(gr.y)-.046*U);g.fill();
+  if(m.shape==='pic'){const tb=G.pts[0];g.fillStyle='#fff';g.beginPath();g.arc(X(tb.x),Y(tb.y),Math.max(3,.012*U),0,Math.PI*2);g.fill()}
+  g.restore();
+  return {X,Y,U,G};
+}
+// the shot on the map: tee to landing, bending the way the ball did
+function mapShot(g,P,f,lw,col,done){
+  const {X,Y,G}=P,T=G.pts[0],L=mapLand(),A=G.A;
+  const d=mLen(A,T,L)||1,nx=-(L.y-T.y)/d/A,ny=(L.x-T.x)*A/d;
+  const on=mAt(G,Math.min(G.tot,d)),side=((L.x-on.x)*A*on.ty*-1+(L.y-on.y)*on.tx);// + when right of the hole line
+  const bow=clamp(-side*.35-(S.bend||0)*.05,-.08,.08),C={x:(T.x+L.x)/2+nx*bow,y:(T.y+L.y)/2+ny*bow};
+  const q=s=>({x:(1-s)**2*T.x+2*(1-s)*s*C.x+s*s*L.x,y:(1-s)**2*T.y+2*(1-s)*s*C.y+s*s*L.y});
+  const n=Math.max(2,Math.ceil(40*f));g.save();g.lineCap='round';g.lineJoin='round';
+  g.beginPath();for(let i=0;i<=n;i++){const p=q(f*i/n);i?g.lineTo(X(p.x),Y(p.y)):g.moveTo(X(p.x),Y(p.y))}
+  g.strokeStyle='rgba(0,0,0,.35)';g.lineWidth=lw+2;g.stroke();g.strokeStyle=col;g.lineWidth=lw;g.stroke();
+  const h=q(f);g.fillStyle='#fff';g.beginPath();g.arc(X(h.x),Y(h.y),Math.max(2.5,lw*1.1),0,Math.PI*2);g.fill();
+  if(done){g.strokeStyle='#fff';g.lineWidth=Math.max(1.5,lw*.6);g.beginPath();g.arc(X(L.x),Y(L.y),Math.max(6,lw*3),0,Math.PI*2);g.stroke()}
+  g.restore();return {lx:X(L.x),ly:Y(L.y)};
+}
+// where the map goes: what you picked, else top right unless the tracer is in the way; tucks under the scorecard if that's clearer
+function mapSpot(W,H,w,h,pad,u){
+  const pos=S.map.pos||'auto',c=S.card,cardAt=c.show?c.pos:null,y0=H*.085;
+  const cardB=H*.09+118*u+((c.player||'').trim()?40*u:0)+16*u;
+  const cand=[];
+  for(const sd of ['r','l']){const corner=sd==='r'?'tr':'tl';if(pos!=='auto'&&pos!==corner)continue;
+    cand.push({sd,y:cardAt===corner?cardB:y0})}
+  const key=[W,H,S.land.x,S.land.y,S.ball.x,S.ball.y,S._pk,cardAt,pos,c.player].join('|');
+  if(S._msk&&S._msk.k===key)return S._msk.v;
+  const pts=flight(1e9,W,H),hit=(x0,y)=>{let n=0;for(const [px,py] of pts)if(px>x0-12&&px<x0+w+12&&py>y-12&&py<y+h+12)n++;return n};
+  let best=null;for(const k of cand){const x=k.sd==='l'?pad:W-w-pad,sc=hit(x,k.y)+(k.y>y0?.5:0);if(!best||sc<best.sc)best={x,y:k.y,sc}}
+  S._msk={k:key,v:best};return best;
+}
+function drawMap(ctx,W,H,t){
+  const m=S.map;if(!m||!m.show||S.impact==null||!S.land||t==null)return;
+  if(m.shape==='pic'&&!mapImg.img)return;
+  const t0=S.impact-.2,t1=S.impact+S.hang+3.2;if(t<t0||t>t1)return;
+  const a=Math.min(clamp((t-t0)/.35,0,1),clamp((t1-t)/.4,0,1));if(a<=0)return;
+  const u=Math.min(W,H*.5625)/1080,A=mapAspect();
+  const w=Math.min(W*.28,H*.32*A),h=w/A,pad=36*u,spot=mapSpot(W,H,w,h,pad,u),x=spot.x,y=spot.y;
+  const p=clamp((t-S.impact)/S.hang,0,1),f=1-Math.pow(1-p,1.35),G=mGeo(),T=G.pts[0];
+  // fly-over: start close on the tee, pull back to the whole hole as the ball flies
+  const e=clamp(p/.45,0,1),ez=e*e*(3-2*e),z=1.55-.55*ez,cx=T.x+(.5-T.x)*ez,cy=(T.y-.18)+(.5-(T.y-.18))*ez;
+  ctx.save();ctx.globalAlpha=a;
+  ctx.fillStyle='rgba(0,0,0,.35)';rr(ctx,x-3*u,y-3*u,w+6*u,h+6*u,16*u);ctx.fill();
+  ctx.save();rr(ctx,x,y,w,h,13*u);ctx.clip();
+  const P=paintHole(ctx,x,y,w,h,{z,cx,cy});
+  const done=p>=1,pos=mapShot(ctx,P,f,Math.max(2,4.5*u),S.color,done);
+  ctx.restore();
+  ctx.strokeStyle='rgba(255,255,255,.85)';ctx.lineWidth=2.5*u;rr(ctx,x,y,w,h,13*u);ctx.stroke();
+  const hi=G.h,F='"Barlow Condensed",system-ui,sans-serif';ctx.textBaseline='middle';
+  ctx.font=`700 ${26*u}px ${F}`;const top=`PAR ${hi.par} · ${hi.yds} YDS`,tw=ctx.measureText(top).width+24*u;
+  ctx.fillStyle='rgba(10,27,54,.9)';rr(ctx,x+10*u,y+10*u,tw,38*u,8*u);ctx.fill();ctx.fillStyle='#fff';ctx.fillText(top,x+22*u,y+29*u);
+  if(done){const st=mapStats(),b=clamp((t-S.impact-S.hang)/.35,0,1);ctx.globalAlpha=a*b;
+    const l1=`${st.carry} YDS`,l2=st.pin>5?`${st.pin} TO PIN`:'ON THE GREEN';
+    ctx.font=`800 ${34*u}px ${F}`;const w1=ctx.measureText(l1).width;ctx.font=`600 ${24*u}px ${F}`;const w2=ctx.measureText(l2).width;
+    const bw=Math.max(w1,w2)+30*u,bh=72*u;let bx=pos.lx+14*u,by=pos.ly-bh/2;if(bx+bw>x+w-8*u)bx=pos.lx-14*u-bw;
+    by=clamp(by,y+56*u,y+h-bh-8*u);bx=clamp(bx,x+6*u,x+w-bw-6*u);
+    ctx.fillStyle='rgba(10,27,54,.92)';rr(ctx,bx,by,bw,bh,9*u);ctx.fill();ctx.fillStyle=S.color;ctx.fillRect(bx,by+10*u,5*u,bh-20*u);
+    ctx.fillStyle='#fff';ctx.font=`800 ${34*u}px ${F}`;ctx.fillText(l1,bx+16*u,by+24*u);
+    ctx.fillStyle='#c9d6ea';ctx.font=`600 ${24*u}px ${F}`;ctx.fillText(l2,bx+16*u,by+53*u)}
+  ctx.restore();
+}
+// ---- hole map editor ----
+const mEd=$('mEd');let mMode=null;
+function mapEdDraw(){const A=mapAspect(),cw=300,ch=Math.round(cw/A);if(mEd.height!==ch)mEd.height=ch;
+  const g=mEd.getContext('2d');g.clearRect(0,0,cw,ch);
+  if(S.map.shape==='pic'&&!mapImg.img){g.fillStyle='#1d4a24';g.fillRect(0,0,cw,ch);g.fillStyle='#cfe3cf';g.font='15px system-ui';g.textAlign='center';g.fillText('Add a picture of the hole',cw/2,ch/2);g.textAlign='left';return}
+  const P=paintHole(g,0,0,cw,ch,null);mapShot(g,P,1,3,S.color,true);
+  if(S.map.shape==='pic'){const G=P.G;for(const [pt,c,l] of [[G.pts[0],'#fff','TEE'],[G.pts[G.pts.length-1],'#ffd400','GREEN']]){g.fillStyle=c;g.beginPath();g.arc(P.X(pt.x),P.Y(pt.y),6,0,Math.PI*2);g.fill();g.font='700 11px system-ui';g.fillText(l,P.X(pt.x)+9,P.Y(pt.y)+4)}}
+}
+function mapUI(){const m=S.map;if(!m)return;
+  $('mShow').checked=!!m.show;$('mShape').value=m.shape;$('mPos').value=m.pos||'auto';$('mPicRow').hidden=m.shape!=='pic';
+  const h=holeInfo();$('mYds').value=m.yds||'';$('mYds').placeholder=h.yds;$('mPar').value=m.par||'';$('mPar').placeholder=h.par;
+  const st=mapStats();$('mCarry').value=m.carry||'';$('mCarry').placeholder=st.carry;
+  $('mInfo').textContent=mMode==='tee'?'Tap the tee on the picture.':mMode==='green'?'Tap the middle of the green.':(m.shape==='pic'&&!mapImg.img)?'':`Lands ${st.carry} yds out, ${st.pin} yds to the pin. Tap the map to move it.`;
+  $('mTee').classList.toggle('go',mMode==='tee');$('mGreen').classList.toggle('go',mMode==='green');
+  $('mAuto').hidden=!m.land&&!m.carry;
+  mapEdDraw()}
+function mapChanged(){mapUI();ui()}
+$('mShow').onchange=()=>{S.map.show=$('mShow').checked;mapChanged()};
+$('mPos').onchange=()=>{S.map.pos=$('mPos').value;mapChanged()};
+$('mShape').onchange=()=>{S.map.shape=$('mShape').value;S.map.land=null;if(S.map.shape!=='pic')mMode=null;mapChanged()};
+$('mYds').oninput=()=>{const v=parseInt($('mYds').value);S.map.yds=v>=50?v:null;mapChanged()};
+$('mPar').oninput=()=>{const v=parseInt($('mPar').value);S.map.par=v>=3&&v<=6?v:null;mapChanged()};
+$('mCarry').onchange=()=>{const v=parseInt($('mCarry').value);S.map.carry=v>=10?v:null;S.map.land=null;mapChanged()};
+$('mAuto').onclick=()=>{S.map.land=null;S.map.carry=null;mapChanged()};
+$('mTee').onclick=()=>{mMode=mMode==='tee'?null:'tee';mapUI()};
+$('mGreen').onclick=()=>{mMode=mMode==='green'?null:'green';mapUI()};
+$('mPicBtn').onclick=()=>$('mPic').click();
+$('mPic').onchange=async()=>{const f=$('mPic').files[0];$('mPic').value='';if(!f)return;
+  $('mInfo').textContent='Adding the picture…';
+  try{const bmp=await createImageBitmap(f),sc=Math.min(1,1000/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');c.width=Math.round(bmp.width*sc);c.height=Math.round(bmp.height*sc);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+    const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));let img=null;
+    if(AS){try{const r=await AS.upload(blob,{type:'image/jpeg'});img={kind:'asset',id:r.id}}catch(e){}}
+    if(!img)img={kind:'data',url:c.toDataURL('image/jpeg',.8)};
+    const old=S.map.img;if(old&&old.kind==='asset'&&AS)AS.delete(old.id).catch(()=>{});
+    S.map.img=img;S.map.tee=null;S.map.green=null;S.map.land=null;mMode='tee';mapLoad();ui()}
+  catch(e){$('mInfo').textContent='Couldn’t read that picture. Try a screenshot (PNG or JPEG).'}};
+const mXY=e=>{const r=mEd.getBoundingClientRect();return {x:clamp((e.clientX-r.left)/r.width,0,1),y:clamp((e.clientY-r.top)/r.height,0,1)}};
+mEd.onpointerdown=e=>{if(S.map.shape==='pic'&&!mapImg.img)return;const q=mXY(e);
+  if(mMode==='tee'){S.map.tee=q;S.map.land=null;mMode=S.map.green?null:'green'}
+  else if(mMode==='green'){S.map.green=q;S.map.land=null;mMode=null}
+  else{S.map.land=q;S.map.carry=null;try{mEd.setPointerCapture(e.pointerId)}catch(x){}
+    mEd.onpointermove=ev=>{S.map.land=mXY(ev);mapUI()};
+    mEd.onpointerup=mEd.onpointercancel=()=>{mEd.onpointermove=null;ui()}}
+  mapChanged()};
+mapUI();
 $('save').onclick=async()=>{
   const dl=await getDL(),st=$('s4st');if(!dl)return;
   if(!S.out&&S.exp){st.textContent='Preparing…';const b=await exportBlob(S.exp);if(b)S.out={blob:b,ext:S.exp.ext,url:URL.createObjectURL(b)}}
