@@ -739,6 +739,11 @@ function applyFit(){
   const cost=v=>{const K=mk(v);let e=0;for(const q of use)e+=d2(K,q);e/=use.length;
     let top=1;for(let s=0;s<=1.0001;s+=.04)top=Math.min(top,b3(K,s).y);
     if(exitTop&&top>PEAK)e+=5*(top-PEAK)**2;
+    // past the last spot the ball was seen, hold the same bend: no drifting out past the landing and hooking back
+    {let sL=0,bd=1e9;for(let s=0;s<=1.0001;s+=.02){const q=b3(K,s),d=(q.x-L.x)**2*ar*ar+(q.y-L.y)**2;if(d<bd){bd=d;sL=s}}
+     const lo=Math.min(L.x,E.x)-.005,hi=Math.max(L.x,E.x)+.005;let o=0,px=null,flip=0,dir=Math.sign(E.x-L.x);
+     for(let s=sL;s<=1.0001;s+=.02){const x=b3(K,s).x;if(x>hi)o+=(x-hi)**2;if(x<lo)o+=(lo-x)**2;if(px!=null&&dir&&(x-px)*dir<-.0005)flip+=((x-px)*dir)**2;px=x}
+     e+=20*o+50*flip}
     if(top<-1.5)e+=(top+1.5)**2;return e};
   // starting guesses: up along the launch line, bending toward the landing spot
   const a=tr[Math.min(3,n)],ux=(a.x-P.x),uy=(a.y-P.y),len=Math.hypot(ux*ar,uy)||1;
