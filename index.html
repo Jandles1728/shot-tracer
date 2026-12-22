@@ -224,7 +224,7 @@ details.wmap summary{font-weight:600;cursor:pointer;min-height:32px;display:flex
     <div class="row"><button id="tapLand" class="go">Tap landing spot</button></div>
     <p class="st" id="s2l" style="margin-top:10px">Not set yet</p>
     <div class="row" id="landTrow" hidden><button id="setLandT">Ball lands on this frame</button></div>
-    <div class="row" id="detRow" hidden style="margin-top:8px"><button id="detBtn" class="go">Detect ball flight</button><button id="traceBtn">Tap ball positions</button><button id="traceUndo" hidden>Undo tap</button></div>
+    <div class="row" id="detRow" hidden style="margin-top:8px"><button id="detBtn" class="go">Detect ball flight</button><button id="traceBtn">Tap ball positions</button><button id="traceUndo" hidden>Undo tap</button><button id="extendBtn" hidden>Extend the line</button><button id="landBack" hidden>Put Lands back</button></div>
     <div class="row" id="editRow" hidden style="margin-top:8px"><button id="resetShape" hidden>Reset shape</button></div>
     <p id="editHelp" hidden style="margin-top:8px">Pause the video, then press anywhere on the dotted line and drag it to bend the flight. Drag Lands to move where it finishes. Direction turns the launch left or right; Shape bends it left or right. Reset shape goes back to the AI’s fit.</p>
     <label class="f" for="ht">Peak height <span id="htV"></span></label>
@@ -1039,7 +1039,7 @@ function tapAt(x,y){
     setApex();applyFit();ui();vid.currentTime=Math.min(vid.duration,t+(man.length<3?2:4)*STEP);
     $('s2st').className='st';$('s2st').textContent=`${man.length} ball position${man.length>1?'s':''} tapped. Keep tapping until you lose sight of it, then tap Done.`;return;
   }
-  if(S.mode==='land'){S.land={x,y};S.mode=null;landFromFrame();setApex();defaultTrim();ui();if(vid.videoWidth)S.thumb=makeThumb(vid,S.impact+S.hang+.01);(S.trail.length?Promise.resolve():detect()).then(()=>cloudCopy())}
+  if(S.mode==='land'){S.land={x,y};S.landBack=null;S.mode=null;landFromFrame();setApex();defaultTrim();ui();if(vid.videoWidth)S.thumb=makeThumb(vid,S.impact+S.hang+.01);(S.trail.length?Promise.resolve():detect()).then(()=>cloudCopy())}
 }
 ov.addEventListener('pointerdown',e=>{
   if(S.exporting)return;
@@ -1224,10 +1224,28 @@ bendS.oninput=()=>{S.bend=+bendS.value;shapeUI();ui();showEnd()};
 shapeUI();
 $('detBtn').onclick=()=>{if(S.mode==='trace')S.mode=null;detect();ui()};
 $('traceBtn').onclick=()=>{
-  if(S.mode==='trace'){S.mode=null;ui();return}
+  if(S.mode==='trace'){S.mode=null;if(extendLand()){$('s2st').className='st ok';$('s2st').textContent='Your taps went past the Lands spot, so the line now carries on the way the ball was heading, past the edge of the frame. Tap Put Lands back if it really landed where you marked.'}ui();return}
   S.mode='trace';vid.pause();const man=S.trail.filter(q=>q.m),last=man.length?man[man.length-1].t:S.impact;vid.currentTime=Math.min(vid.duration,last+2*STEP);ui();
   $('s2st').className='st';$('s2st').textContent=man.length?'Carry on tapping the ball from where you left off.':'This is the frame just after impact. Tap the ball, and the video steps forward a couple of frames each time. Keep going until you lose it, then tap Done.';
 };
+// when the ball you can see has already gone past the landing spot, carry the line on the way it was heading
+function pastLand(){
+  if(!S.land||!S.ball)return null;const ar=AR();
+  const tr=S.trail.filter((q,i)=>i&&q.x>.005&&q.x<.995&&q.y>.005&&q.y<.995);if(tr.length<2)return null;
+  const L=tr[tr.length-1];let A=tr[0];for(let i=tr.length-2;i>=0;i--){A=tr[i];if(L.t-tr[i].t>=.06)break}
+  const dx=(L.x-A.x)*ar,dy=L.y-A.y,n=Math.hypot(dx,dy);if(n<.01)return null;
+  const ex=(S.land.x-L.x)*ar,ey=S.land.y-L.y,m=Math.hypot(ex,ey);if(m<.01)return null;
+  return (dx*ex+dy*ey)/(n*m)<.1?{L,dx:dx/ar/n,dy:dy/n}:null;
+}
+function extendLand(){
+  const p=pastLand();if(!p)return false;const {L,dx,dy}=p,old={...S.land};
+  const tx=dx<0?-L.x/dx:dx>0?(1-L.x)/dx:1e9,ty=dy<0?-L.y/dy:1e9;
+  let x=tx<=ty?(dx<0?-.12:1.12):clamp(L.x+dx*ty*2,-.12,1.12);
+  S.landBack={land:old,link:!!S.map.link};S.map.link=false;
+  S.land={x,y:old.y};setApex();applyFit();ui();return true;
+}
+$('extendBtn').onclick=()=>{if(extendLand()){$('s2st').className='st ok';$('s2st').textContent='The line now carries on the way the ball was heading and finishes past the edge of the frame. Tap Put Lands back to undo.'}};
+$('landBack').onclick=()=>{const b=S.landBack;if(!b)return;S.land=b.land;S.map.link=b.link;S.landBack=null;if(b.link)syncVideoLand(true);setApex();applyFit();$('s2st').textContent='';ui()};
 $('traceUndo').onclick=()=>{const man=S.trail.filter(q=>q.m);if(!man.length)return;const lastM=man[man.length-1];S.trail=S.trail.filter(q=>q!==lastM);if(!S.trail.some(q=>q.m))S.trail=[];vid.currentTime=lastM.t;setApex();applyFit();ui()};
 $('tapLand').onclick=()=>{S.mode=S.mode==='land'?null:'land';vid.pause();ui()};
 const ht=$('ht'),fol=$('follow');ht.value=S.height;fol.checked=S.follow;
@@ -1314,7 +1332,7 @@ function ui(){
   const l=$('s2l');l.className='st'+(S.land?' ok':'');l.textContent=S.land?(S.landTimed?`Lands at ${fmt(S.impact+S.hang)}, ${S.hang.toFixed(2)} s after impact. Drag the yellow Lands marker to adjust the spot.`:'Landing spot set. To match the timing, scrub to the frame where the ball lands and tap Ball lands on this frame.'):'Not set yet';
   $('landTrow').hidden=!S.land;$('detRow').hidden=!S.land;$('editRow').hidden=!S.land;$('editHelp').hidden=!S.land;
   $('resetShape').hidden=!(S.ctrl||S.dir||S.bend);
-  $('traceBtn').textContent=S.mode==='trace'?'Done':'Tap ball positions';$('traceUndo').hidden=!S.trail.some(q=>q.m);
+  $('traceBtn').textContent=S.mode==='trace'?'Done':'Tap ball positions';$('extendBtn').hidden=S.mode==='trace'||!pastLand();$('landBack').hidden=!S.landBack;$('traceUndo').hidden=!S.trail.some(q=>q.m);
   $('trimV').textContent=done?`${fmt(S.tin)} to ${fmt(S.tout)} · ${(S.tout-S.tin).toFixed(1)} s`:'';
   if(typeof wUI==='function')wUI();
   const h=$('hint');h.hidden=!S.mode;h.textContent=S.mode==='mapcal'?'Tap the green or the flag · pinch to zoom':S.mode==='impact'?'Scrub to impact, then tap the ball':S.mode==='trace'?'Tap the ball · it steps ahead 3 frames each tap':'Scrub to the frame it lands, then tap the spot · pinch to zoom';
