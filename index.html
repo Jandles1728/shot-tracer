@@ -1591,7 +1591,7 @@ function mapUI(){const m=S.map;if(!m)return;
   const st=mapStats();$('mCarry').value=m.carry||'';$('mCarry').placeholder=st.carry;
   $('mInfo').textContent=mMode==='tee'?'Press the spot on the map where you teed off.':mMode==='green'?'Tap the middle of the green.':(m.shape==='pic'&&!mapImg.img)?'':`Lands ${st.carry} yds out, ${st.pin} yds to the pin. Tap the map to move it.`;
   $('mTee').classList.toggle('go',mMode==='tee');$('mGreen').classList.toggle('go',mMode==='green');
-  $('mLink').checked=!!m.link;$('mLinkRow').hidden=!m.link;$('mCal').textContent=S.mode==='mapcal'?'Cancel':(m.cal?'Re-tap the green in the video':'Tap the green in the video');
+  $('mLink').checked=!!m.link;$('mLinkRow').hidden=!m.link;$('mCal').textContent=S.mode==='mapcal'?'Cancel':(m.cal?'Green marked ✓ · Change':'Tap the green in the video');
   if(typeof syncVideoLand==='function'&&m.link)syncVideoLand(false);
   const shE=mShapeEff();$('mAuto').hidden=!(shE==='osm'?osmLand():m.land)&&!m.carry;
   $('mTee0').hidden=!(shE==='osm'?osmTee():shE==='pic'?m.tee:(m.teeD&&m.teeD.shape===shE));
