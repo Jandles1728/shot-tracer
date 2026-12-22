@@ -283,7 +283,7 @@ details.wmap summary{font-weight:600;cursor:pointer;min-height:32px;display:flex
   <section id="s6" class="off">
     <h3>Hole map</h3>
     <label class="f chk"><input type="checkbox" id="mShow"> Show the hole map on the video</label>
-    <p class="st" style="margin-top:4px;font-weight:500">A small map in the corner. The shot draws on it as the ball flies, then shows how far it went and what's left to the pin.</p>
+    <p class="st" style="margin-top:4px;font-weight:500">A small map in the corner. The shot draws on it as the ball flies, then shows how far it went and what's left to the middle of the green, or to a front or back pin.</p>
     <span class="trio two">
       <span><label class="f" for="mShape">Hole layout</label><select id="mShape"><option value="osm" id="mOsmOpt">Real hole (map data)</option><option value="straight">Straight</option><option value="left">Dogleg left</option><option value="right">Dogleg right</option><option value="pic">My picture</option></select></span>
       <span><label class="f" for="mPar">Par</label><input type="number" id="mPar" min="3" max="6" inputmode="numeric"></span>
@@ -300,6 +300,8 @@ details.wmap summary{font-weight:600;cursor:pointer;min-height:32px;display:flex
       <span><label class="f" for="mYds">Hole yards</label><input type="number" id="mYds" min="50" max="800" inputmode="numeric"></span>
       <span><label class="f" for="mCarry">Shot yards</label><input type="number" id="mCarry" min="10" max="450" inputmode="numeric"></span>
     </span>
+    <label class="f">Pin today</label>
+    <div class="seg" id="mPin" role="group" aria-label="Pin position"><button data-p="front">Front</button><button data-p="mid">Middle</button><button data-p="back">Back</button></div>
     <label class="f">Where it landed</label>
     <canvas id="mEd" width="300" height="420" style="width:100%;max-width:300px;border-radius:10px;touch-action:none;display:block;background:#1d4a24"></canvas>
     <p class="st" id="mInfo" style="margin-top:6px"></p>
@@ -1560,8 +1562,24 @@ function mapLand(){const m=S.map,G=mGeo();
   const lat=S.land&&S.ball&&!S.map.link?clamp((S.land.x-S.ball.x)*60,-35,35):0;
   const p=mAt(G,carry/G.k),nx=-p.ty,ny=p.tx;// to the right of the direction of play
   return {x:p.x+nx*(lat/G.k)/G.A,y:p.y+ny*(lat/G.k)}}
-function mapStats(){const G=mGeo(),L=mapLand(),T=G.pts[0],Gr=G.pts[G.pts.length-1];
-  return {carry:Math.round(mLen(G.A,T,L)*G.k),pin:Math.round(mLen(G.A,L,Gr)*G.k),G,L}}
+// where the pin is: the middle of the green, or a front/back pin a quarter of the way in from that edge (measured along the line of play)
+function pinPoint(G){
+  const Gr=G.pts[G.pts.length-1],pv=G.pts[G.pts.length-2]||G.pts[0],A=G.A,pin=S.map.pin||'mid';
+  const dx=(Gr.x-pv.x)*A,dy=Gr.y-pv.y,dl=Math.hypot(dx,dy)||1,ux=dx/dl,uy=dy/dl,dG=dl;
+  let f=null,b=null;
+  if(mShapeEff()==='osm'){let best=null;
+    for(const [k,ring] of osmGeo().feats){if(k!=='g')continue;const ts=[];
+      for(let i=0;i<ring.length;i++){const a=ring[i],c=ring[(i+1)%ring.length],ax=(a.x-pv.x)*A,ay=a.y-pv.y,ex=(c.x-a.x)*A,ey=c.y-a.y,den=ux*ey-uy*ex;if(Math.abs(den)<1e-12)continue;
+        const t=(ax*ey-ay*ex)/den,u=(ax*uy-ay*ux)/den;if(u>=0&&u<=1&&t>0)ts.push(t)}
+      if(ts.length<2)continue;const lo=Math.min(...ts),hi=Math.max(...ts),miss=dG<lo?lo-dG:dG>hi?dG-hi:0;
+      if(!best||miss<best.miss)best={lo,hi,miss}}
+    if(best&&best.miss<15/G.k&&best.hi-best.lo>6/G.k){f=best.lo;b=best.hi}}
+  if(f==null){if(pin==='mid')return Gr;const half=15/G.k;f=dG-half;b=dG+half}// no green outline: a typical 30-yard-deep green
+  const t=pin==='front'?f+(b-f)*.25:pin==='back'?f+(b-f)*.75:(f+b)/2;
+  return {x:pv.x+ux*t/A,y:pv.y+uy*t}}
+const PINL={front:'FRONT PIN',mid:'MIDDLE',back:'BACK PIN'};
+function mapStats(){const G=mGeo(),L=mapLand(),T=G.pts[0],Pn=pinPoint(G);
+  return {carry:Math.round(mLen(G.A,T,L)*G.k),pin:Math.round(mLen(G.A,L,Pn)*G.k),G,L}}
 // draws the hole into the rectangle (x,y,w,h); view = {z,cx,cy}: zoom about a map point
 function paintHole(g,x,y,w,h,view){
   const m=S.map,G=mGeo(),A=G.A,z=view?view.z:1,cx=view?view.cx:.5,cy=view?view.cy:.5;
@@ -1585,7 +1603,7 @@ function paintHole(g,x,y,w,h,view){
     g.fillStyle='#5cb24e';const tb=pts[0];g.fillRect(X(tb.x)-.022*U,Y(tb.y)-.01*U,.044*U,.022*U);
     g.fillStyle='#71c95f';g.beginPath();g.ellipse(X(last.x),Y(last.y),.05*U,.04*U,0,0,Math.PI*2);g.fill();
   }
-  const gr=G.pts[G.pts.length-1];g.strokeStyle='#fff';g.lineWidth=Math.max(1,.006*U);g.beginPath();g.moveTo(X(gr.x),Y(gr.y));g.lineTo(X(gr.x),Y(gr.y)-.07*U);g.stroke();
+  const gr=pinPoint(G);g.strokeStyle='#fff';g.lineWidth=Math.max(1,.006*U);g.beginPath();g.moveTo(X(gr.x),Y(gr.y));g.lineTo(X(gr.x),Y(gr.y)-.07*U);g.stroke();
   g.fillStyle='#e2261d';g.beginPath();g.moveTo(X(gr.x),Y(gr.y)-.07*U);g.lineTo(X(gr.x)+.035*U,Y(gr.y)-.058*U);g.lineTo(X(gr.x),Y(gr.y)-.046*U);g.fill();
   if(sh==='pic'||sh==='osm'){const tb=G.pts[0];g.fillStyle='#fff';g.beginPath();g.arc(X(tb.x),Y(tb.y),Math.max(2.5,.011*U),0,Math.PI*2);g.fill()}
   if(sh==='osm'){g.font=`600 ${Math.max(9,h*.03)}px system-ui,sans-serif`;g.textAlign='right';g.textBaseline='alphabetic';g.fillStyle='rgba(255,255,255,.8)';g.fillText('© OpenStreetMap',x+w-5,y+h-5);g.textAlign='left'}
@@ -1648,7 +1666,7 @@ function drawMap(ctx,W,H,t){
   ctx.font=`700 ${26*u}px ${F}`;const top=`PAR ${hi.par} · ${hi.yds} YDS`,tw=ctx.measureText(top).width+24*u;
   ctx.fillStyle='rgba(10,27,54,.9)';rr(ctx,x+10*u,y+10*u,tw,38*u,8*u);ctx.fill();ctx.fillStyle='#fff';ctx.fillText(top,x+22*u,y+29*u);
   if(done){const st=mapStats(),b=clamp((t-S.impact-S.hang)/.35,0,1);ctx.globalAlpha=a*b;
-    const l1=`${st.carry} YDS`,l2=st.pin>5?`${st.pin} TO PIN`:'ON THE GREEN';
+    const l1=`${st.carry} YDS`,l2=st.pin>5?`${st.pin} TO ${PINL[S.map.pin||'mid']}`:'ON THE GREEN';
     ctx.font=`800 ${34*u}px ${F}`;const w1=ctx.measureText(l1).width;ctx.font=`600 ${24*u}px ${F}`;const w2=ctx.measureText(l2).width;
     const bw=Math.max(w1,w2)+30*u,bh=72*u;let bx=pos.lx+14*u,by=pos.ly-bh/2;if(bx+bw>x+w-8*u)bx=pos.lx-14*u-bw;
     by=clamp(by,y+56*u,y+h-bh-8*u);bx=clamp(bx,x+6*u,x+w-bw-6*u);
@@ -1668,8 +1686,8 @@ function mapEdDraw(){const A=mapAspect(),cw=300,ch=Math.round(cw/A);if(mEd.heigh
 function mapUI(){const m=S.map;if(!m)return;
   $('mOsmOpt').hidden=!osmFor();$('mOsmNote').hidden=mShapeEff()!=='osm';$('mShow').checked=!!m.show;$('mShape').value=mShapeEff();$('mPos').value=m.pos||'auto';$('mPicRow').hidden=m.shape!=='pic';
   const h=holeInfo();$('mYds').value=m.yds||'';$('mYds').placeholder=h.yds;$('mPar').value=m.par||'';$('mPar').placeholder=h.par;
-  const st=mapStats();$('mCarry').value=m.carry||'';$('mCarry').placeholder=st.carry;
-  $('mInfo').textContent=mMode==='tee'?'Press the spot on the map where you teed off.':mMode==='green'?'Tap the middle of the green.':(m.shape==='pic'&&!mapImg.img)?'':`Lands ${st.carry} yds out, ${st.pin} yds to the pin. Tap the map to move it.`;
+  document.querySelectorAll('#mPin button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===(m.pin||'mid')));const st=mapStats();$('mCarry').value=m.carry||'';$('mCarry').placeholder=st.carry;
+  $('mInfo').textContent=mMode==='tee'?'Press the spot on the map where you teed off.':mMode==='green'?'Tap the middle of the green.':(m.shape==='pic'&&!mapImg.img)?'':`Lands ${st.carry} yds out, ${st.pin} yds to the ${({front:'front pin',mid:'middle of the green',back:'back pin'})[m.pin||'mid']}. Tap the map to move it.`;
   $('mTee').classList.toggle('go',mMode==='tee');$('mGreen').classList.toggle('go',mMode==='green');
   $('mLink').checked=!!m.link;$('mLinkRow').hidden=!m.link;$('mCal').textContent=S.mode==='mapcal'?'Cancel':(m.cal?'Green marked ✓ · Change':'Tap the green in the video');
   if(typeof syncVideoLand==='function'&&m.link)syncVideoLand(false);
@@ -1682,6 +1700,7 @@ $('mPos').onchange=()=>{S.map.pos=$('mPos').value;mapChanged()};
 $('mShape').onchange=()=>{S.map.shape=$('mShape').value;S.map.userShape=true;S.map.land=null;if(S.map.shape!=='pic')mMode=null;mapChanged()};
 $('mYds').oninput=()=>{const v=parseInt($('mYds').value);S.map.yds=v>=50?v:null;mapChanged()};
 $('mPar').oninput=()=>{const v=parseInt($('mPar').value);S.map.par=v>=3&&v<=6?v:null;mapChanged()};
+document.querySelectorAll('#mPin button').forEach(b=>b.onclick=()=>{S.map.pin=b.dataset.p;mapChanged()});
 $('mCarry').onchange=()=>{const v=parseInt($('mCarry').value);S.map.carry=v>=10?v:null;S.map.land=null;mapChanged()};
 $('mAuto').onclick=()=>{S.map.land=null;S.map.landM=null;S.map.carry=null;mapChanged()};
 $('mTee0').onclick=()=>{const sh=mShapeEff();if(sh==='osm')S.map.teeM=null;else if(sh==='pic'){S.map.tee=null;mMode='tee'}else S.map.teeD=null;mapChanged()};
