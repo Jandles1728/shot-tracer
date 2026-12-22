@@ -731,7 +731,7 @@ function applyFit(){
   const a0=Math.atan2(a.y-P.y,(a.x-P.x)*ar);let best=null;
   for(let da=-.2;da<=.2001;da+=.05){const ang=a0+da,ux=Math.cos(ang),uy=Math.sin(ang);
     for(let d=.05;d<=6;d+=.025){const C={x:P.x+ux*d/ar,y:P.y+uy*d};
-      if(exitTop){let top=1;for(let s=0;s<=1.0001;s+=.02){const y=bez(P,C,E,s).y;if(y<top)top=y}if(top>-.12)continue}
+      if(exitTop){let top=1;for(let s=0;s<=1.0001;s+=.02){const y=bez(P,C,E,s).y;if(y<top)top=y}if(top>-.25)continue}
       let err=0;
       for(const q of use){let bd=1e9;for(let s=0;s<=1.0001;s+=.025){const b=bez(P,C,E,s),dd=(b.x-q.x)*(b.x-q.x)*ar*ar+(b.y-q.y)*(b.y-q.y);if(dd<bd)bd=dd}err+=bd}
       if(!best||err<best.err)best={err,C}}}
@@ -750,12 +750,13 @@ function progress(t,L){
 }
 // smooth timing: through the tracked ball (points that sit on the curve, well inside the frame), then on to the landing
 function timeFit(C,L){
-  const ar=AR();let pts=[{x:0,y:0}];
+  const ar=AR(),tol=S.ctrl?.09:.035;let pts=[{x:0,y:0}],sPrev=0;
   for(let i=1;i<S.trail.length;i++){const q=S.trail[i];
     if(q.y<.004||q.y>.996||q.x<.004||q.x>.996)continue;
-    const s=nearS(S.ball,C,S.land,q),b=bez(S.ball,C,S.land,s);
-    if(Math.hypot((b.x-q.x)*ar,b.y-q.y)>.035)continue;
-    pts.push({x:(q.t-S.impact)/S.hang,y:s2a(L,s)});
+    // match in order along the curve: each point a little further on than the last, never across the peak
+    let bs=sPrev,bd=1e9;for(let s2=sPrev;s2<=Math.min(1,sPrev+.15)+1e-9;s2+=.0025){const b=bez(S.ball,C,S.land,s2),d=Math.hypot((b.x-q.x)*ar,b.y-q.y);if(d<bd){bd=d;bs=s2}}
+    if(bd>tol)continue;
+    sPrev=bs;pts.push({x:(q.t-S.impact)/S.hang,y:s2a(L,bs)});
   }
   if(pts.length<4)return null;
   for(let i=1;i<pts.length;i++)pts[i].y=Math.max(pts[i].y,pts[i-1].y);
