@@ -1027,6 +1027,8 @@ function landFromFrame(){
 }
 function defaultTrim(){if(!S.trimSet){S.tin=Math.max(0,S.impact-3);S.tout=Math.min(vid.duration||1e9,S.impact+S.hang+2.5)}}
 const P=new Map();let G=null;
+// you moved Lands yourself, so the hole map stops placing it (otherwise it snaps back next time the video opens)
+function handLand(){if(S.map&&S.map.link){S.map.link=false;if(typeof mapUI==='function')mapUI()}}
 function tapAt(x,y){
   x=clamp(x,0,1);y=clamp(y,0,1);
   if(S.mode==='mapcal'){S.map.cal={x,y};S.mode=null;syncVideoLand(true);mapUI();ui();return}
@@ -1039,7 +1041,7 @@ function tapAt(x,y){
     setApex();applyFit();ui();vid.currentTime=Math.min(vid.duration,t+(man.length<3?2:4)*STEP);
     $('s2st').className='st';$('s2st').textContent=`${man.length} ball position${man.length>1?'s':''} tapped. Keep tapping until you lose sight of it, then tap Done.`;return;
   }
-  if(S.mode==='land'){S.land={x,y};S.landBack=null;S.mode=null;landFromFrame();setApex();defaultTrim();ui();if(vid.videoWidth)S.thumb=makeThumb(vid,S.impact+S.hang+.01);(S.trail.length?Promise.resolve():detect()).then(()=>cloudCopy())}
+  if(S.mode==='land'){S.land={x,y};S.landBack=null;handLand();S.mode=null;landFromFrame();setApex();defaultTrim();ui();if(vid.videoWidth)S.thumb=makeThumb(vid,S.impact+S.hang+.01);(S.trail.length?Promise.resolve():detect()).then(()=>cloudCopy())}
 }
 ov.addEventListener('pointerdown',e=>{
   if(S.exporting)return;
@@ -1051,7 +1053,7 @@ ov.addEventListener('pointerdown',e=>{
   if(S.mode){G={k:'tap',sx:e.clientX,sy:e.clientY,lx:e.clientX,ly:e.clientY};return}
   if(vid.paused){
     const near=p=>p&&Math.hypot((p.x-x)*r.width,(p.y-y)*r.height)<26,stp=W.built?W.step:5;
-    if((stp===3||stp===5)&&near(S.land)){S.drag='land';G={k:'drag'};e.preventDefault();return}
+    if((stp===3||stp===5)&&near(S.land)){S.drag='land';G={k:'drag'};handLand();e.preventDefault();return}
     if(stp===5&&S.ball&&S.land&&S.apex){// press anywhere on the line and drag it
       const K=curveK();let bs=-1,bd=1e9;for(let t=.04;t<=.97;t+=.004){const q=b3(K,t),dd=Math.hypot((q.x-x)*r.width,(q.y-y)*r.height);if(dd<bd){bd=dd;bs=t}}
       if(bd<24&&!near(S.ball)){S.drag='shape';G={k:'drag',s:bs};e.preventDefault();ui();return}}
