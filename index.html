@@ -289,6 +289,12 @@ progress{width:100%;height:10px;accent-color:var(--accent);margin-top:10px}
     <canvas id="mEd" width="300" height="420" style="width:100%;max-width:300px;border-radius:10px;touch-action:none;display:block;background:#1d4a24"></canvas>
     <p class="st" id="mInfo" style="margin-top:6px"></p>
     <div class="row" style="margin-top:6px"><button id="mTee">Set tee</button><button id="mTee0">Reset tee</button><button id="mAuto">Reset landing</button></div>
+    <label class="f chk" style="margin-top:12px"><input type="checkbox" id="mLink"> Put the video's landing spot where the map says</label>
+    <div id="mLinkRow" hidden>
+      <p style="margin-top:4px">Once per clip, show the app where the green is in your video, so it can line the map up with your camera. Then pick the landing on the map or type the yards, and the tracer lands there.</p>
+      <div class="row"><button id="mCal">Tap the green in the video</button></div>
+      <p class="st" id="mLinkSt" style="margin-top:6px"></p>
+    </div>
   </section>
   <section id="s4" class="off">
     <h3>Export</h3>
@@ -1001,6 +1007,7 @@ function defaultTrim(){if(!S.trimSet){S.tin=Math.max(0,S.impact-3);S.tout=Math.m
 const P=new Map();let G=null;
 function tapAt(x,y){
   x=clamp(x,0,1);y=clamp(y,0,1);
+  if(S.mode==='mapcal'){S.map.cal={x,y};S.mode=null;syncVideoLand(true);mapUI();ui();return}
   if(S.mode==='impact'){vid.pause();S.impact=vid.currentTime;S.ball={x,y};S.trail=[];S.land=null;S.apex=null;S.mode='land';$('s2st').textContent='';ui();return}
   if(S.mode==='trace'){
     const t=vid.currentTime;if(S.impact==null||t<=S.impact+.005){$('s2st').textContent='Step forward past impact first, then tap the ball.';return}
@@ -1253,7 +1260,7 @@ function ui(){
   $('resetShape').hidden=!(S.ctrl||S.dir||S.bend);
   $('traceBtn').textContent=S.mode==='trace'?'Done':'Tap ball positions';$('traceUndo').hidden=!S.trail.some(q=>q.m);
   $('trimV').textContent=done?`${fmt(S.tin)} to ${fmt(S.tout)} · ${(S.tout-S.tin).toFixed(1)} s`:'';
-  const h=$('hint');h.hidden=!S.mode;h.textContent=S.mode==='impact'?'Scrub to impact, then tap the ball':S.mode==='trace'?'Tap the ball · it steps ahead 3 frames each tap':'Scrub to the frame it lands, then tap the spot · pinch to zoom';
+  const h=$('hint');h.hidden=!S.mode;h.textContent=S.mode==='mapcal'?'Tap the green or the flag · pinch to zoom':S.mode==='impact'?'Scrub to impact, then tap the ball':S.mode==='trace'?'Tap the ball · it steps ahead 3 frames each tap':'Scrub to the frame it lands, then tap the spot · pinch to zoom';
 }
 
 /* ---------- export ---------- */
@@ -1470,7 +1477,7 @@ function mapLand(){const m=S.map,G=mGeo();
   else if(m.land)return m.land;
   const h=G.h,hang=S.land&&S.impact!=null?S.hang:7.5;
   const carry=m.carry||(h.par===3?h.yds:clamp(Math.round(hang*30),40,h.yds));
-  const lat=S.land&&S.ball?clamp((S.land.x-S.ball.x)*60,-35,35):0;
+  const lat=S.land&&S.ball&&!S.map.link?clamp((S.land.x-S.ball.x)*60,-35,35):0;
   const p=mAt(G,carry/G.k),nx=-p.ty,ny=p.tx;// to the right of the direction of play
   return {x:p.x+nx*(lat/G.k)/G.A,y:p.y+ny*(lat/G.k)}}
 function mapStats(){const G=mGeo(),L=mapLand(),T=G.pts[0],Gr=G.pts[G.pts.length-1];
@@ -1584,6 +1591,8 @@ function mapUI(){const m=S.map;if(!m)return;
   const st=mapStats();$('mCarry').value=m.carry||'';$('mCarry').placeholder=st.carry;
   $('mInfo').textContent=mMode==='tee'?'Press the spot on the map where you teed off.':mMode==='green'?'Tap the middle of the green.':(m.shape==='pic'&&!mapImg.img)?'':`Lands ${st.carry} yds out, ${st.pin} yds to the pin. Tap the map to move it.`;
   $('mTee').classList.toggle('go',mMode==='tee');$('mGreen').classList.toggle('go',mMode==='green');
+  $('mLink').checked=!!m.link;$('mLinkRow').hidden=!m.link;$('mCal').textContent=S.mode==='mapcal'?'Cancel':(m.cal?'Re-tap the green in the video':'Tap the green in the video');
+  if(typeof syncVideoLand==='function'&&m.link)syncVideoLand(false);
   const shE=mShapeEff();$('mAuto').hidden=!(shE==='osm'?osmLand():m.land)&&!m.carry;
   $('mTee0').hidden=!(shE==='osm'?osmTee():shE==='pic'?m.tee:(m.teeD&&m.teeD.shape===shE));
   mapEdDraw()}
@@ -1623,6 +1632,32 @@ mEd.onpointerdown=e=>{if(S.map.shape==='pic'&&!mapImg.img)return;const q=mXY(e);
     mEd.onpointerup=mEd.onpointercancel=()=>{mEd.onpointermove=null;ui()}}
   mapChanged()};
 mapUI();
+
+/* ---------- map → video: place the video landing from the map, using the green as a shared reference ---------- */
+// a map point in meters on the ground (any flat frame, x right, y down as drawn)
+function mapToGround(n){const sh=mShapeEff();if(sh==='osm')return osmGeo().toM(n);const G=mGeo(),m=G.k*.9144;return [n.x*G.A*m,n.y*m]}
+const CAM_H=1.2;// phone on a stand, about waist height (meters)
+function camF(){const W=vid.videoWidth||1080,H=vid.videoHeight||1920;return (Math.max(W,H)/H)*.5/Math.tan(33*Math.PI/180)}// iPhone 1x lens, in image heights
+function projectToVideo(n){
+  const c=S.map.cal;if(!c)return null;const G=mGeo(),T=mapToGround(G.pts[0]),R=mapToGround(G.pts[G.pts.length-1]),P=mapToGround(n);
+  const brg=v=>Math.atan2(v[0],-v[1]),ar=AR(),f=camF();
+  const vr=[R[0]-T[0],R[1]-T[1]],vp=[P[0]-T[0],P[1]-T[1]],Dr=Math.hypot(...vr),Dp=Math.hypot(...vp);if(Dr<20||Dp<5)return null;
+  const dr=Math.atan((c.x-.5)*ar/f),yaw=brg(vr)-dr,yh=c.y-f*CAM_H/(Dr*Math.cos(dr));
+  let d=brg(vp)-yaw;while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;if(Math.abs(d)>1.2)return null;
+  return {x:.5+f*Math.tan(d)/ar,y:yh+f*CAM_H/(Dp*Math.cos(d))};
+}
+function syncVideoLand(force){
+  const m=S.map,st=$('mLinkSt');if(!m||!m.link){if(st)st.textContent='';return}
+  if(!m.cal){if(st)st.textContent='Tap the green in the video first.';return}
+  if(!S.ball||S.impact==null){if(st)st.textContent='Mark impact first.';return}
+  const q=projectToVideo(mapLand());if(!q){if(st)st.textContent='That spot is outside what the camera sees.';return}
+  const off=q.x<0||q.x>1||q.y<0||q.y>1,nq={x:clamp(q.x,0,1),y:clamp(q.y,0,1)};
+  if(st)st.textContent=off?'The landing is out of the camera’s view, so the line ends at the edge of the frame.':'Video landing follows the map.';
+  if(!force&&S.land&&Math.abs(S.land.x-nq.x)<.002&&Math.abs(S.land.y-nq.y)<.002)return;
+  const keep=S.ctrl;S.land=nq;setApex();applyFit();if(keep)S.ctrl=keep;
+}
+$('mLink').onchange=()=>{S.map.link=$('mLink').checked;syncVideoLand(true);mapUI();ui()};
+$('mCal').onclick=()=>{S.mode=S.mode==='mapcal'?null:'mapcal';vid.pause();if(S.mode&&S.land&&S.impact!=null&&vid.currentTime<S.impact+S.hang)vid.currentTime=Math.min(vid.duration,S.impact+S.hang);ui()};
 $('save').onclick=async()=>{
   const dl=await getDL(),st=$('s4st');if(!dl)return;
   if(!S.out&&S.exp){st.textContent='Preparing…';const b=await exportBlob(S.exp);if(b)S.out={blob:b,ext:S.exp.ext,url:URL.createObjectURL(b)}}
