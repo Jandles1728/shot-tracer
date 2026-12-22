@@ -1506,11 +1506,19 @@ function paintHole(g,x,y,w,h,view){
   return {X,Y,U,G};
 }
 // the shot on the map: tee to landing, bending the way the ball did
+// how much the tracer line swings left of (−) or right of (+) a straight path to where it lands
+function traceBend(){
+  if(!S.ball||!S.land||!S.apex)return 0;const K=curveK(),key=[K.C1.x,K.C1.y,K.C2.x,K.C2.y,K.E.x,K.E.y,K.P.x,K.P.y].join(',');
+  if(S._tbk===key)return S._tbv;const ar=AR();let dev=0;
+  for(let i=1;i<40;i++){const s=i/40,q=b3(K,s),cx=K.P.x+(K.E.x-K.P.x)*s,dd=(q.x-cx)*ar;if(Math.abs(dd)>Math.abs(dev))dev=dd}
+  // a ball that starts left of its line and curves back right sits left of the chord (dev<0): put the control point left (bow<0)
+  const v=clamp(dev*.9,-.2,.2);S._tbk=key;S._tbv=v;return v;
+}
 function mapShot(g,P,f,lw,col,done){
   const {X,Y,G}=P,T=G.pts[0],L=mapLand(),A=G.A;
   const d=mLen(A,T,L)||1,nx=-(L.y-T.y)/d/A,ny=(L.x-T.x)*A/d;
-  const on=mAt(G,Math.min(G.tot,d)),side=((L.x-on.x)*A*on.ty*-1+(L.y-on.y)*on.tx);// + when right of the hole line
-  const bow=clamp(-side*.35-(S.bend||0)*.05,-.08,.08),C={x:(T.x+L.x)/2+nx*bow,y:(T.y+L.y)/2+ny*bow};
+  // bend the map shot the way the tracer bends: starts left and comes back right = fade, and the reverse
+  const bow=traceBend()*d,C={x:(T.x+L.x)/2+nx*bow,y:(T.y+L.y)/2+ny*bow};
   const q=s=>({x:(1-s)**2*T.x+2*(1-s)*s*C.x+s*s*L.x,y:(1-s)**2*T.y+2*(1-s)*s*C.y+s*s*L.y});
   const n=Math.max(2,Math.ceil(40*f));g.save();g.lineCap='round';g.lineJoin='round';
   g.beginPath();for(let i=0;i<=n;i++){const p=q(f*i/n);i?g.lineTo(X(p.x),Y(p.y)):g.moveTo(X(p.x),Y(p.y))}
