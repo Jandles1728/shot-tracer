@@ -729,7 +729,8 @@ function tail(){return null}
 function rawCtl(){
   const P=S.ball,E=S.land;
   if(S.ctrl){if(S.ctrl.C1)return {C1:{...S.ctrl.C1},C2:{...S.ctrl.C2}};if(S.ctrl.x!=null)return q2c(P,S.ctrl,E)}
-  if(S.follow&&S.fit){const dy=-(S.height-.7)*.8;return {C1:{x:S.fit.C1.x,y:S.fit.C1.y+dy},C2:{x:S.fit.C2.x,y:S.fit.C2.y+dy}}}
+  // the AI fit already follows Peak height (see applyFit), while still running through the tracked ball
+  if(S.follow&&S.fit)return {C1:{...S.fit.C1},C2:{...S.fit.C2}};
   const ap=S.apex||{x:(P.x+E.x)/2,y:-.2};
   return q2c(P,{x:2*ap.x-(P.x+E.x)/2,y:2*ap.y-(P.y+E.y)/2},E);
 }
@@ -761,10 +762,10 @@ function nelder(f,x0,step,it){const n=x0.length;let pts=[x0.slice()];for(let i=0
     else{const ct=c.map((v,j)=>v+.5*(w[j]-v)),fc=f(ct);if(fc<fs[n]){pts[n]=ct;fs[n]=fc}else for(let i=1;i<=n;i++){pts[i]=pts[i].map((v,j)=>pts[0][j]+.5*(v-pts[0][j]));fs[i]=f(pts[i])}}}
   return {x:pts[0],f:fs[0]}}
 function applyFit(){
-  const tr=S.trail;if(!S.ball||!S.land||tr.length<3){S.fit=null;S.tfit=null;return}
+  const tr=S.trail;if(!S.ball||!S.land||tr.length<2){S.fit=null;S.tfit=null;return}
   const ar=AR(),P=S.ball,E=S.land,L=tr[tr.length-1],n=tr.length-1;
   const exitTop=L.y<.07&&L.y<tr[Math.max(0,n-5)].y-.002,PEAK=-.25;
-  const use=tr.filter((q,i)=>i&&q.y>.02&&q.y<.98&&q.x>.01&&q.x<.99);if(use.length<2){S.fit=null;S.tfit=null;return}
+  const use=tr.filter((q,i)=>i&&q.y>.02&&q.y<.98&&q.x>.01&&q.x<.99);if(use.length<1){S.fit=null;S.tfit=null;return}
   const mk=v=>({P,C1:{x:v[0],y:v[1]},C2:{x:v[2],y:v[3]},E});
   const d2=(K,q)=>{let bs=0,bd=1e9;for(let s=0;s<=1.0001;s+=.02){const b=b3(K,s),d=(b.x-q.x)**2*ar*ar+(b.y-q.y)**2;if(d<bd){bd=d;bs=s}}
     for(let s=Math.max(0,bs-.02);s<=Math.min(1,bs+.02);s+=.002){const b=b3(K,s),d=(b.x-q.x)**2*ar*ar+(b.y-q.y)**2;if(d<bd)bd=d}return bd};
@@ -780,8 +781,15 @@ function applyFit(){
   // starting guesses: up along the launch line, bending toward the landing spot
   const a=tr[Math.min(3,n)],ux=(a.x-P.x),uy=(a.y-P.y),len=Math.hypot(ux*ar,uy)||1;
   const starts=[];for(const h of [.5,.9,1.4])for(const k of [0,.15])starts.push([P.x+ux/len*h/ar*.9,P.y+uy/len*h*.9,E.x+k,E.y-h]);
+  // and guesses that run through the ball you can see (low drives, balls that leave the side of the frame)
+  {const F=use[0],Lt=use[use.length-1];for(const m of [1,1.5,2.2])for(const w of [.3,.6])starts.push([P.x+(F.x-P.x)*m,P.y+(F.y-P.y)*m,Lt.x+(E.x-Lt.x)*w,Lt.y+(E.y-Lt.y)*w-.05])}
   let best=null;for(const st of starts){const r=nelder(cost,st,[.05,.1,.05,.1],140);if(!best||r.f<best.f)best=r}
   best=nelder(cost,best.x,[.02,.04,.02,.04],220);
+  // Peak height: aim the hidden peak higher or lower, but keep the line on the ball where it was seen
+  if(Math.abs(S.height-.7)>.01){const topOf=v=>{const K=mk(v);let t=1;for(let s=0;s<=1.0001;s+=.04)t=Math.min(t,b3(K,s).y);return t};
+    const target=topOf(best.x)-(S.height-.7)*.8;
+    const cost2=v=>{const K=mk(v);let e=0;for(const q of use)e+=d2(K,q);e/=use.length;const tp=topOf(v);return 600*e+(tp-target)**2+(exitTop&&tp>PEAK?5*(tp-PEAK)**2:0)};
+    best=nelder(cost2,best.x,[.04,.08,.04,.08],260)}
   const K=mk(best.x);S.fit={C1:K.C1,C2:K.C2};S.tfit={t:L.t,x:L.x,y:L.y,exitTop};
 }
 const hseg=(q,y0,y1,m0,m1)=>{const q2=q*q,q3=q2*q;return (2*q3-3*q2+1)*y0+(q3-2*q2+q)*m0+(-2*q3+3*q2)*y1+(q3-q2)*m1};
@@ -789,7 +797,7 @@ const hseg=(q,y0,y1,m0,m1)=>{const q2=q*q,q3=q2*q;return (2*q3-3*q2+1)*y0+(q3-2*
 function progress(t,L,K){
   K=K||curveK();L=L||arcTab(K);const p=clamp((t-S.impact)/S.hang,0,1);
   const plain=herm(p,1.3,1);
-  if(!(S.follow&&S.trail.length>=3))return plain;
+  if(!(S.follow&&S.trail.length>=2))return plain;
   const key=S.trail.length+'|'+S.hang+'|'+S.impact+'|'+[K.C1.x,K.C1.y,K.C2.x,K.C2.y,K.E.x,K.E.y].join(',');
   if(S._pk!==key){S._pk=key;S._pf=timeFit(K,L)}
   return S._pf?clamp(S._pf(p),0,1):plain;
@@ -801,13 +809,13 @@ function timeFit(K,L){
   for(let i=1;i<S.trail.length;i++){const q=S.trail[i];
     if(q.y<.004||q.y>.996||q.x<.004||q.x>.996)continue;
     // match in order along the line: each point a little further on than the last, never across the peak
-    let bs=sPrev,bd=1e9;for(let s2=sPrev;s2<=Math.min(lim,sPrev+.35)+1e-9;s2+=.0025){const b=b3(K,s2),d=Math.hypot((b.x-q.x)*ar,b.y-q.y);if(d<bd){bd=d;bs=s2}}
+    let bs=sPrev,bd=1e9;for(let s2=sPrev;s2<=Math.min(lim,sPrev+(S.trail.length<=4?.95:.35))+1e-9;s2+=.0025){const b=b3(K,s2),d=Math.hypot((b.x-q.x)*ar,b.y-q.y);if(d<bd){bd=d;bs=s2}}
     if(bd>tol)continue;
     sPrev=bs;pts.push({x:(q.t-S.impact)/S.hang,y:s2a(L,bs)});
   }
-  if(pts.length<4)return null;
+  if(pts.length<2)return null;
   for(let i=1;i<pts.length;i++)pts[i].y=Math.max(pts[i].y,pts[i-1].y);
-  const x1=pts[pts.length-1].x;if(!(x1>.02&&x1<.95)||pts[pts.length-1].y<.005||pts[pts.length-1].y>.98)return null;
+  const x1=pts[pts.length-1].x;if(!(x1>.004&&x1<.95)||pts[pts.length-1].y<.005||pts[pts.length-1].y>.997)return null;
   // even out frame-to-frame tracking noise, then keep a few knots
   const many=pts.length>=15,R=many?2:1,step=many?3:1;
   const sm=pts.map((q,i)=>{if(i<=4||i===pts.length-1)return q;const r=i<8?1:R;let a=0,n=0;for(let k=Math.max(1,i-r);k<=Math.min(pts.length-1,i+r);k++){a+=pts[k].y;n++}return {x:q.x,y:a/n}});
@@ -1077,79 +1085,111 @@ async function detect(){
     const a=document.createElement('video');a.muted=true;a.playsInline=true;a.preload='auto';a.src=S.url;
     await new Promise((res,rej)=>{a.onloadeddata=res;a.onerror=rej});
     const VW=a.videoWidth,VH=a.videoHeight,fR=Math.max(1,Math.min(VW,VH)/540),f=Math.min(fR,2),k2=f/fR;
-    const SW=Math.min(VW,Math.round(760*fR)),X0=Math.round(clamp(S.ball.x*VW-SW/2,0,VW-SW)),SH=Math.min(VH,Math.round(S.ball.y*VH+30*fR));
+    const SW=Math.min(VW,Math.round(760*fR)),X0=Math.round(clamp(S.ball.x*VW-SW/2,0,VW-SW)),SH=Math.min(VH,Math.round(S.ball.y*VH+.1*VH+20*fR));
     const W=Math.round(SW*k2),H=Math.round(SH*k2);
     const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d',{willReadFrequently:true});
     const seek=t=>new Promise(r=>{const done=()=>{a.removeEventListener('seeked',done);r()};a.addEventListener('seeked',done);a.currentTime=clamp(t,0,a.duration-.001)});
-    const grab=async t=>{await seek(t);g.drawImage(a,X0,0,SW,SH,0,0,W,H);const d=g.getImageData(0,0,W,H).data,L=new Uint8Array(W*H);for(let i=0,j=0;j<L.length;i+=4,j++)L[j]=(77*d[i]+150*d[i+1]+29*d[i+2])>>8;return L};
-    // collect distinct frames from impact onward (skip duplicates when stepping finer than the clip's frame rate)
-    const toL=()=>{g.drawImage(a,X0,0,SW,SH,0,0,W,H);const d=g.getImageData(0,0,W,H).data,L=new Uint8Array(W*H);for(let i=0,j=0;j<L.length;i+=4,j++)L[j]=(77*d[i]+150*d[i+1]+29*d[i+2])>>8;return L};
+    // brightness, with the lowest bit marking "white/grey, not colourful" (so no second copy of each frame is kept)
+    const toL=()=>{g.drawImage(a,X0,0,SW,SH,0,0,W,H);const d=g.getImageData(0,0,W,H).data,L=new Uint8Array(W*H);
+      for(let i=0,j=0;j<L.length;i+=4,j++){const r=d[i],gg=d[i+1],b=d[i+2],mx=Math.max(r,gg,b),mn=Math.min(r,gg,b);L[j]=(((77*r+150*gg+29*b)>>8)&254)|(mx-mn<75?1:0)}return L};
     const same=(L,P)=>{let d=0,n=0;for(let i=0;i<L.length;i+=61){d+=Math.abs(L[i]-P[i]);n++}return d/n<.35};
-    const end=Math.min(a.duration-.01,S.impact+1.4);
-    // fast path: play the section once at quarter speed and grab every frame
+    const t0=Math.max(0,S.impact-.4),end=Math.min(a.duration-.01,S.impact+1.5);
     let fr=[];
     if('requestVideoFrameCallback' in a){
-      await seek(Math.max(0,S.impact-.02));a.playbackRate=.25;
+      await seek(t0);a.playbackRate=.25;
       fr=await new Promise(res=>{const out=[];let done=false;
         const fin=()=>{if(done)return;done=true;a.pause();res(out)};
         const cb=(now,md)=>{if(done)return;const t=md.mediaTime;
-          if(t>=S.impact-.004){const L=toL();if(!out.length||!same(L,out[out.length-1].L))out.push({t,L})}
-          if(t>=end||out.length>=90)fin();else a.requestVideoFrameCallback(cb)};
+          if(t>=t0-.004){const L=toL();if(!out.length||!same(L,out[out.length-1].L))out.push({t,L})}
+          if(t>=end||out.length>=70)fin();else a.requestVideoFrameCallback(cb)};
         a.requestVideoFrameCallback(cb);a.addEventListener('ended',fin,{once:true});
-        a.play().catch(fin);setTimeout(fin,25000)});
+        a.play().catch(fin);setTimeout(fin,30000)});
     }
-    // fallback: step through by seeking
-    if(fr.length<6){
+    if(fr.length<10){
       fr=[];let lastL=null;
-      for(let tq=S.impact;fr.length<45&&tq<=end;tq+=STEP){
-        await seek(tq);const L=toL();
-        if(lastL&&same(L,lastL))continue;
-        fr.push({t:tq,L});lastL=L;
-      }
+      for(let tq=t0;fr.length<60&&tq<=end;tq+=STEP){await seek(tq);const L=toL();if(lastL&&same(L,lastL))continue;fr.push({t:tq,L});lastL=L}
     }
     a.removeAttribute('src');a.load();
     st.textContent='Tracking the ball…';
-    const sx=(S.ball.x*VW-X0)*k2,sy=S.ball.y*VH*k2,th=12,maxA=150*f*f,m=new Uint8Array(W*H),stack=new Int32Array(W*H);
-    const side=S.land?Math.sign(S.land.x-S.ball.x):0,y1=Math.max(2,Math.min(H-1,Math.floor(sy-8*f))),KN=Math.min(fr.length-1,40);
-    // 1. everything small that moved in each frame (the ball is often a blurred streak)
+    const lum=(L,i)=>L[i]&254,white=(L,i)=>L[i]&1;
+    // 1. snap your ball mark onto the real ball: the bright white dot nearest your tap
+    let bx=(S.ball.x*VW-X0)*k2,by=S.ball.y*VH*k2,brad=7*f;
+    {const L0=fr[0].L,R=Math.round(.09*VH*k2),xa=Math.max(0,Math.round(bx-R)),xb=Math.min(W-1,Math.round(bx+R)),ya=Math.max(0,Math.round(by-R)),yb=Math.min(H-1,Math.round(by+R));
+     const seen=new Uint8Array(W*H),stk=[];let best=null;
+     for(let y=ya;y<=yb;y++)for(let x=xa;x<=xb;x++){const i=y*W+x;if(seen[i]||!(lum(L0,i)>170&&white(L0,i)))continue;
+       let n=0,sx=0,sy=0,mx=0,x0=x,x1=x,y0=y,y1=y;stk.length=0;stk.push(i);seen[i]=1;
+       while(stk.length){const j=stk.pop(),jx=j%W,jy=(j-jx)/W;n++;sx+=jx;sy+=jy;mx=Math.max(mx,lum(L0,j));x0=Math.min(x0,jx);x1=Math.max(x1,jx);y0=Math.min(y0,jy);y1=Math.max(y1,jy);
+         for(const q of [j+1,j-1,j+W,j-W]){if(q<0||q>=W*H||seen[q])continue;const qx=q%W,qy=(q-qx)/W;if(qx<xa||qx>xb||qy<ya||qy>yb)continue;if(lum(L0,q)>170&&white(L0,q)){seen[q]=1;stk.push(q)}}}
+       const bw=x1-x0+1,bh=y1-y0+1;if(n<5||n>1500||mx<214||Math.max(bw,bh)>2.2*Math.min(bw,bh)+2)continue;
+       const cx=sx/n,cy=sy/n,dd=Math.hypot(cx-bx,cy-by);if(!best||dd<best.d)best={d:dd,x:cx,y:cy,n}}
+     if(best){bx=best.x;by=best.y;brad=Math.sqrt(Math.max(best.n,20)/Math.PI);S.ball={x:(bx/k2+X0)/VW,y:by/k2/VH}}}
+    // 2. the true impact: the frame the ball leaves the tee
+    let kI=fr.findIndex(q=>q.t>=S.impact-.004);if(kI<1)kI=1;
+    {const r=Math.round(Math.max(6,brad*1.8)),X=Math.round(bx),Y=Math.round(by),ref=fr[0].L;
+     const dif=fr.map(q=>{let s=0,n=0;for(let y=Math.max(0,Y-r);y<Math.min(H,Y+r);y++)for(let x=Math.max(0,X-r);x<Math.min(W,X+r);x++){const i=y*W+x;s+=Math.abs(lum(q.L,i)-lum(ref,i));n++}return n?s/n:0});
+     const pres=dif.map(d=>d<14);
+     for(let k=1;k<fr.length-5;k++){if(pres[k-1]&&!pres.slice(k,k+5).some(Boolean)){
+       if(Math.abs(fr[k].t-S.impact)<.4){const landT=S.land?S.impact+S.hang:null;S.impact=fr[k].t;kI=k;if(landT!=null)S.hang=Math.max(.5,landT-S.impact)}break}}}
+    // 3. everything small that moved in each frame after impact, kept only if it could be a ball
+    const sx=bx,sy=by,th=12,maxA=150*f*f,m=new Uint8Array(W*H),stack=new Int32Array(W*H);
+    const side=S.land?Math.sign(S.land.x-S.ball.x):0,y1=Math.max(2,Math.min(H-1,Math.floor(sy-8*f))),KN=Math.min(fr.length-1,kI+42);
+    const topN=Math.max(4,Math.floor(.12*H))*W,skyArr=[];for(let i=0;i<topN;i+=7)skyArr.push(lum(fr[kI].L,i));skyArr.sort((x,y)=>x-y);
+    const SKY=.88*(skyArr[Math.floor(skyArr.length*.75)]||200);
     const CS=[];
-    for(let k=1;k<KN;k++){
+    for(let k=kI+1;k<KN;k++){
       const A=fr[k-1].L,B=fr[k].L,Cn=fr[k+1].L,cs=[],N=y1*W;
-      for(let i=0;i<N;i++){const d1=B[i]-A[i],d2=B[i]-Cn[i];m[i]=(d1>th&&d2>th)||(d1<-th&&d2<-th)?1:0}
-      for(let i0=0;i0<N;i0++){if(!m[i0])continue;let sp=0,n=0,cx=0,cy=0;stack[sp++]=i0;m[i0]=0;
-        while(sp){const j=stack[--sp],jx=j%W;n++;cx+=jx;cy+=(j-jx)/W;
-          if(jx<W-1&&m[j+1]){m[j+1]=0;stack[sp++]=j+1}if(jx>0&&m[j-1]){m[j-1]=0;stack[sp++]=j-1}
-          if(j+W<N&&m[j+W]){m[j+W]=0;stack[sp++]=j+W}if(j>=W&&m[j-W]){m[j-W]=0;stack[sp++]=j-W}}
-        if(n>=2&&n<=maxA)cs.push({x:cx/n,y:cy/n})}
+      for(const pol of [1,-1]){
+        for(let i=0;i<N;i++){const d1=lum(B,i)-lum(A,i),d2=lum(B,i)-lum(Cn,i);m[i]=pol>0?(d1>th&&d2>th?1:0):(d1<-th&&d2<-th?1:0)}
+        for(let i0=0;i0<N;i0++){if(!m[i0])continue;let sp=0,n=0,cx=0,cy=0,x0=1e9,x1=-1,yA=1e9,yB=-1;stack[sp++]=i0;m[i0]=0;
+          while(sp){const j=stack[--sp],jx=j%W,jy=(j-jx)/W;n++;cx+=jx;cy+=jy;if(jx<x0)x0=jx;if(jx>x1)x1=jx;if(jy<yA)yA=jy;if(jy>yB)yB=jy;
+            if(jx<W-1&&m[j+1]){m[j+1]=0;stack[sp++]=j+1}if(jx>0&&m[j-1]){m[j-1]=0;stack[sp++]=j-1}
+            if(j+W<N&&m[j+W]){m[j+W]=0;stack[sp++]=j+W}if(j>=W&&m[j-W]){m[j-W]=0;stack[sp++]=j-W}}
+          if(n<2||n>maxA)continue;
+          const bw=x1-x0+1,bh=yB-yA+1,x=cx/n,y=cy/n,xi=Math.round(x),yi=Math.round(y);
+          if(pol>0&&(n<10||Math.min(bw,bh)<3||Math.max(bw,bh)>3*Math.min(bw,bh)+2))continue;
+          const ring=[];for(let yy=Math.max(0,yi-12);yy<=Math.min(H-1,yi+12);yy+=3)for(let xx=Math.max(0,xi-12);xx<=Math.min(W-1,xi+12);xx+=3)ring.push(lum(B,yy*W+xx));ring.sort((p,q)=>p-q);const bg=ring[ring.length>>1]||0;
+          let vmax=0,wh=0,nn=0;for(let yy=Math.max(0,yi-3);yy<=Math.min(H-1,yi+3);yy++)for(let xx=Math.max(0,xi-3);xx<=Math.min(W-1,xi+3);xx++){const q=yy*W+xx;vmax=Math.max(vmax,lum(B,q));wh+=white(B,q);nn++}
+          // a white dot brighter than grass/trees/body, or a dark dot against bright sky
+          const ok=pol>0?(vmax>=200&&wh/nn>.5&&vmax-bg>40&&bg<SKY):(bg>=SKY);
+          if(ok)cs.push({x,y,pol,bg})}
+      }
       CS[k]=cs;
     }
-    // 2. try every plausible first sighting and follow it; keep the fastest track that holds together
-    let best=null,bestSc=-1;
-    for(let k0=1;k0<=4&&k0<KN;k0++)for(const c0 of CS[k0]||[]){
-      const up=sy-c0.y,dx=c0.x-sx,dist=Math.hypot(dx,up);
-      if(up<10*f||dist>.4*H*k0+20*f)continue;
-      const same=side&&Math.sign(dx)===side;if(Math.abs(dx)>(same?1.2:.6)*up+8*f)continue;
-      const pts=[{k:k0,x:c0.x,y:c0.y}],dir={x:dx/dist,y:-up/dist},sp0=dist/k0;let v=null,last=pts[0];
+    // 4. follow each plausible first sighting; a ball flying away slows down on screen and holds its line
+    let best=null,bestSc=-1e18;
+    for(let k0=kI+1;k0<=kI+4&&k0<KN;k0++)for(const c0 of CS[k0]||[]){
+      const kk=k0-kI,up=sy-c0.y,dx=c0.x-sx,dist=Math.hypot(dx,up);
+      if(up<10*f||dist>.4*H*kk+20*f)continue;
+      if(c0.pol<0&&c0.bg<SKY)continue;
+      const sameSide=side&&Math.sign(dx)===side;if(Math.abs(dx)>(sameSide?1.2:.6)*up+8*f)continue;
+      const pts=[{k:k0,x:c0.x,y:c0.y,pol:c0.pol}],dir={x:dx/dist,y:-up/dist},sp0=dist/kk;let v=null,last=pts[0];
       for(let k=k0+1;k<KN;k++){
-        const gap=k-last.k;if(gap>3)break;
+        const gap=k-last.k;if(gap>4)break;
         let px,py,tol;if(!v){px=last.x+dir.x*sp0*gap;py=last.y+dir.y*sp0*gap;tol=Math.max(15*f,sp0*gap*.7)}else{px=last.x+v.x*gap;py=last.y+v.y*gap;tol=Math.max(10*f,Math.hypot(v.x,v.y)*gap*.5)}
         let bc=null,bd=1e9;for(const q of CS[k]||[]){if(q.y>last.y+1)continue;const dd=Math.hypot(q.x-px,q.y-py);if(dd<tol&&dd<bd){bd=dd;bc=q}}
         if(!bc)continue;
-        const nv={x:(bc.x-last.x)/gap,y:(bc.y-last.y)/gap};
-        if(v){let da=Math.atan2(nv.y,nv.x)-Math.atan2(v.y,v.x);da=Math.abs((da+3*Math.PI)%(2*Math.PI)-Math.PI);if(da>.6)continue}
-        v=v?{x:.6*nv.x+.4*v.x,y:.6*nv.y+.4*v.y}:nv;last={k,x:bc.x,y:bc.y};pts.push(last);if(bc.y<4)break;
+        const nv={x:(bc.x-last.x)/gap,y:(bc.y-last.y)/gap},rv=v||dir;
+        let da=Math.atan2(nv.y,nv.x)-Math.atan2(rv.y,rv.x);da=Math.abs((da+3*Math.PI)%(2*Math.PI)-Math.PI);if(da>(v?.6:.35))continue;
+        if(Math.hypot(nv.x,nv.y)>(v?Math.hypot(v.x,v.y):sp0)*(pts.length<=3?.95:1.15))continue;
+        v=v?{x:.6*nv.x+.4*v.x,y:.6*nv.y+.4*v.y}:nv;last={k,x:bc.x,y:bc.y,pol:bc.pol};pts.push(last);if(bc.y<4)break;
       }
-      if(pts.length<3)continue;
+      if(pts.length<2||(pts.length===2&&!pts.every(p=>p.pol>0)))continue;
       const tdx=last.x-sx,tup=sy-last.y;if(side&&Math.sign(tdx)===-side&&Math.abs(tdx)>.15*tup)continue;
-      const q=pts.slice(0,4);let spd=0;for(let i=1;i<q.length;i++)spd+=Math.hypot(q[i].x-q[i-1].x,q[i].y-q[i-1].y)/(q[i].k-q[i-1].k);spd/=q.length-1;
-      const sc=spd*Math.min(pts.length,6);if(sc>bestSc){bestSc=sc;best=pts}
+      const q=pts.slice(0,4);let spd=0;for(let i=1;i<q.length;i++)spd+=Math.hypot(q[i].x-q[i-1].x,q[i].y-q[i-1].y)/(q[i].k-q[i-1].k);spd/=Math.max(1,q.length-1);
+      const sc=spd*Math.min(pts.length,6)-1e6*(kk-1);if(sc>bestSc){bestSc=sc;best=pts}
     }
+    // ball hidden behind the golfer straight away: keep one clear white sighting just after impact
+    if(!best){let cand=null;for(let k0=kI+1;k0<=kI+2&&k0<KN;k0++){for(const c0 of CS[k0]||[]){const up=sy-c0.y,dx=c0.x-sx,dist=Math.hypot(dx,up);
+      if(c0.pol<0||up<15*f||dist<30*f||dist>.45*H*(k0-kI))continue;if(side&&Math.sign(dx)===-side&&Math.abs(dx)>.3*up)continue;
+      if(!cand||dist>cand.d)cand={d:dist,k:k0,x:c0.x,y:c0.y}}if(cand)break}
+      if(cand)best=[{k:cand.k,x:cand.x,y:cand.y}]}
     const pts=(best||[]).map(p=>({t:fr[p.k].t,x:(p.x/k2+X0)/VW,y:p.y/k2/VH}));
-    if(pts.length<3){const man=S.trail.filter(q=>q.m);S.trail=man.length?mergeTrail([{t:S.impact,x:S.ball.x,y:S.ball.y}],man):[];setApex();applyFit();st.textContent=man.length?"Couldn't pick out the ball, so the line follows the positions you tapped.":"Couldn't pick out the ball. Tap ball positions to show the app where it went, or the line stays a smooth arc to your landing spot.";return}
-    const man=S.trail.filter(q=>q.m);S.trail=mergeTrail([{t:S.impact,x:S.ball.x,y:S.ball.y},...pts],man);applyFit();S.ctrl=null;
+    const man=S.trail.filter(q=>q.m);
+    if(!pts.length){S.trail=man.length?mergeTrail([{t:S.impact,x:S.ball.x,y:S.ball.y}],man):[];setApex();applyFit();st.textContent=man.length?"Couldn't pick out the ball, so the line follows the positions you tapped.":"Couldn't pick out the ball. Tap ball positions to show the app where it went, or drag the white dot.";return}
+    S.trail=mergeTrail([{t:S.impact,x:S.ball.x,y:S.ball.y},...pts],man);applyFit();S.ctrl=null;
     setApex();
-    const l=pts[pts.length-1];
-    st.className='st ok';st.textContent=`Found the ball for ${(l.t-S.impact).toFixed(2)} s after impact. The line is fitted to it and carries on to your landing spot. Drag the white dot if it needs a nudge.`;
+    const l=pts[pts.length-1],past=S.land&&side&&(l.x-S.land.x)*side>.03;
+    st.className='st ok';st.textContent=(past?'The ball was still heading past your landing spot when it was last seen, so the line has to double back. If it landed further over, drag Lands out there. ':'')+(pts.length<3?`Found the ball just after impact, then it was hidden. The line launches the way it left and carries on to your landing spot. Tap ball positions if you can see more of it.`:`Found the ball for ${(l.t-S.impact).toFixed(2)} s after impact. The line is fitted to it and carries on to your landing spot. Drag the white dot if it needs a nudge.`);
   }catch(e){st.textContent="Couldn't read frames, so the line is a smooth arc from impact to landing."}
 }
 
@@ -1176,7 +1216,7 @@ $('traceUndo').onclick=()=>{const man=S.trail.filter(q=>q.m);if(!man.length)retu
 $('tapLand').onclick=()=>{S.mode=S.mode==='land'?null:'land';vid.pause();ui()};
 const ht=$('ht'),fol=$('follow');ht.value=S.height;fol.checked=S.follow;
 const htTxt=()=>$('htV').textContent=Math.round(S.height*100)+'%';htTxt();
-ht.oninput=()=>{S.height=+ht.value;htTxt();setApex();savePrefs();if(S.land&&vid.paused&&vid.currentTime<S.impact+S.hang)vid.currentTime=Math.min(vid.duration,S.impact+S.hang)};
+let htT=0;ht.oninput=()=>{S.height=+ht.value;htTxt();setApex();savePrefs();clearTimeout(htT);htT=setTimeout(()=>{applyFit();ui()},120);if(S.land&&vid.paused&&vid.currentTime<S.impact+S.hang)vid.currentTime=Math.min(vid.duration,S.impact+S.hang)};
 fol.onchange=()=>{S.follow=fol.checked;savePrefs()};
 $('jump').onclick=()=>{if(S.impact!=null){vid.pause();vid.currentTime=S.impact}};
 const hang=$('hang'),wid=$('wid'),lab=$('lab'),fade=$('fade');
