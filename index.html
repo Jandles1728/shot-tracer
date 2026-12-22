@@ -211,9 +211,13 @@ progress{width:100%;height:10px;accent-color:var(--accent);margin-top:10px}
     <div class="row" id="landTrow" hidden><button id="setLandT">Ball lands on this frame</button></div>
     <div class="row" id="detRow" hidden style="margin-top:8px"><button id="detBtn" class="go">Detect ball flight</button><button id="traceBtn">Tap ball positions</button><button id="traceUndo" hidden>Undo tap</button></div>
     <div class="row" id="editRow" hidden style="margin-top:8px"><button id="resetShape" hidden>Reset shape</button></div>
-    <p id="editHelp" hidden style="margin-top:8px">Pause the video to edit. Drag the white dot on the line to nudge the curve, and drag Lands to move where it finishes. Reset shape goes back to the AI’s fit.</p>
+    <p id="editHelp" hidden style="margin-top:8px">Pause the video to edit. Drag the white dot on the line to nudge the curve, and drag Lands to move where it finishes. Direction turns the launch left or right; Shape bends the flight left or right. Reset shape goes back to the AI’s fit.</p>
     <label class="f" for="ht">Peak height <span id="htV"></span></label>
     <input type="range" id="ht" min="0" max="1" step="0.01">
+    <label class="f" for="dirS">Direction <span id="dirV"></span></label>
+    <input type="range" id="dirS" min="-25" max="25" step="0.5" aria-label="Launch direction, left to right">
+    <label class="f" for="bendS">Shape <span id="bendV"></span></label>
+    <input type="range" id="bendS" min="-1" max="1" step="0.02" aria-label="Ball curve, left to right">
     <label class="f" style="display:flex;gap:10px;align-items:center;font-weight:500"><input type="checkbox" id="follow" style="width:22px;height:22px;accent-color:var(--accent)"> Start the line on the tracked ball</label>
     <p class="st" id="s2st" style="font-weight:500"></p>
   </section>
@@ -287,7 +291,7 @@ progress{width:100%;height:10px;accent-color:var(--accent);margin-top:10px}
 const $=id=>document.getElementById(id);
 const vid=$('vid'),ov=$('ov'),box=$('box'),scrub=$('scrub');
 const COLORS=['#ff3b30','#ffd60a','#ffffff','#32d7ff','#ff2d95','#34c759'];
-const S={url:null,name:'clip',impact:null,ball:null,apex:null,land:null,trail:[],hang:4.5,color:'#ff3b30',width:1.7,fade:1,tail:.2,height:.7,follow:true,style:'solid',card:{show:false,course:'lake-spanaway',hole:1,score:null,when:'end',pos:'tl'},label:'',mode:null,drag:null,exporting:false,scrubbing:false,out:null};
+const S={url:null,name:'clip',impact:null,ball:null,apex:null,land:null,trail:[],hang:4.5,color:'#ff3b30',width:1.7,fade:1,tail:.2,height:.7,follow:true,style:'solid',card:{show:false,course:'lake-spanaway',hole:1,score:null,when:'end',pos:'tl'},label:'',dir:0,bend:0,mode:null,drag:null,exporting:false,scrubbing:false,out:null};
 try{const p=JSON.parse(localStorage.getItem('tracerPrefs2')||'{}');for(const k of ['hang','color','width','label','fade','height','follow','style','card','tail'])if(p[k]!=null)S[k]=p[k]}catch(e){}
 const savePrefs=()=>{try{localStorage.setItem('tracerPrefs2',JSON.stringify({hang:S.hang,color:S.color,width:S.width,label:S.label,fade:S.fade,height:S.height,follow:S.follow,style:S.style,card:S.card,tail:S.tail}))}catch(e){}};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -327,7 +331,7 @@ const newId=()=>'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,7
 const cleanName=n=>(n||'clip').replace(/\.[^.]+$/,'').replace(/[^\w\- ]+/g,'').trim()||'clip';
 function snapshot(){
   return {id:S.pid,name:S.name,created:S.created||Date.now(),videoName:S.vname||'',videoSize:S.vsize||0,thumb:S.thumb||'',exp:S.exp||null,conv:S.conv||null,vc:S.vc||null,trimmed:S.trimmed||null,
-    set:{impact:S.impact,ball:S.ball,land:S.land,apex:S.apex,trail:S.trail,tin:S.tin||0,tout:S.tout||0,trimSet:!!S.trimSet,landTimed:!!S.landTimed,ctrl:S.ctrl||null,hang:S.hang,color:S.color,width:S.width,fade:S.fade,tail:S.tail,height:S.height,follow:S.follow,style:S.style,label:S.label,card:{...S.card}}};
+    set:{impact:S.impact,ball:S.ball,land:S.land,apex:S.apex,trail:S.trail,tin:S.tin||0,tout:S.tout||0,trimSet:!!S.trimSet,landTimed:!!S.landTimed,ctrl:S.ctrl||null,dir:S.dir||0,bend:S.bend||0,hang:S.hang,color:S.color,width:S.width,fade:S.fade,tail:S.tail,height:S.height,follow:S.follow,style:S.style,label:S.label,card:{...S.card}}};
 }
 let lastJ='';
 async function autosave(force){
@@ -584,7 +588,7 @@ function setVideo(blob){
 async function newProject(f){
   if(!f)return;
   Object.assign(S,{conv:null,pid:newId(),created:Date.now(),name:cleanName(f.name),vname:f.name||'',vsize:f.size||0,thumb:'',exp:null,
-    impact:null,ball:null,apex:null,land:null,trail:[],mode:'impact',trimSet:false,landTimed:false,tin:0,tout:0,ctrl:null,sel:null,vc:null,cutA:null,cutB:null,trimmed:null});
+    impact:null,ball:null,apex:null,land:null,trail:[],mode:'impact',trimSet:false,landTimed:false,tin:0,tout:0,ctrl:null,dir:0,bend:0,fit:null,sel:null,vc:null,cutA:null,cutB:null,trimmed:null});
   S.card.score=null;S.card.show=false;S.label='';lastJ='';
   showEditor();resetExportUI();syncControls();setVideo(f);
   $('saved').textContent='Saving…';
@@ -597,7 +601,8 @@ async function openProject(p){
   Object.assign(S,{trimmed:p.trimmed||null,cutA:null,cutB:null,vc:p.vc||null,conv:p.conv||null,pid:p.id,created:p.created,name:p.name||'Untitled',vname:p.videoName||'',vsize:p.videoSize||0,thumb:p.thumb||'',exp:p.exp||null,mode:null});
   const st=p.set||{};
   S.ctrl=null;S.sel=null;
-  for(const k of ['ctrl','impact','ball','land','apex','tin','tout','trimSet','landTimed','hang','color','width','fade','tail','height','follow','style','label'])if(k in st)S[k]=st[k];
+  S.dir=0;S.bend=0;
+  for(const k of ['ctrl','dir','bend','impact','ball','land','apex','tin','tout','trimSet','landTimed','hang','color','width','fade','tail','height','follow','style','label'])if(k in st)S[k]=st[k];
   S.trail=Array.isArray(st.trail)?st.trail:[];
   if(st.card)Object.assign(S.card,st.card);
   if(S.land&&!S.apex)setApex();
@@ -684,77 +689,82 @@ const bez=(P,C,E,s)=>({x:(1-s)**2*P.x+2*(1-s)*s*C.x+s*s*E.x,y:(1-s)**2*P.y+2*(1-
 const ease=p=>1-Math.pow(1-p,2.1);
 const herm=(p,m0,m1)=>{const p2=p*p,p3=p2*p;return clamp(-2*p3+3*p2+m0*(p3-2*p2+p)+m1*(p3-p2),0,1)};
 const AR=()=>(vid.videoWidth&&vid.videoHeight)?vid.videoWidth/vid.videoHeight:.5625;
-function joinSlope(T,rem){
-  const tr=S.trail,n=tr.length,a=tr[Math.max(0,n-5)],b=tr[n-1],ar=AR();
-  const dt=b.t-a.t;if(dt<=0)return 1.7;
-  const v=Math.hypot((b.x-a.x)*ar,b.y-a.y)/dt,d=2*Math.hypot((T.C.x-T.P.x)*ar,T.C.y-T.P.y);
-  return d>0?clamp(v*rem/d,.3,3):1.7;
+// The flight line: one smooth curve from the ball to the landing spot with two bend points (C1 near the start, C2 near the end).
+const b3=(K,s)=>{const u=1-s,a=u*u*u,b=3*u*u*s,c=3*u*s*s,d=s*s*s;return {x:a*K.P.x+b*K.C1.x+c*K.C2.x+d*K.E.x,y:a*K.P.y+b*K.C1.y+c*K.C2.y+d*K.E.y}};
+const q2c=(P,C,E)=>({C1:{x:P.x+2/3*(C.x-P.x),y:P.y+2/3*(C.y-P.y)},C2:{x:E.x+2/3*(C.x-E.x),y:E.y+2/3*(C.y-E.y)}});
+function tail(){return null}
+// controls before the Shape and Direction sliders: your dragged shape, else the AI fit, else the default arc
+function rawCtl(){
+  const P=S.ball,E=S.land;
+  if(S.ctrl){if(S.ctrl.C1)return {C1:{...S.ctrl.C1},C2:{...S.ctrl.C2}};if(S.ctrl.x!=null)return q2c(P,S.ctrl,E)}
+  if(S.follow&&S.fit){const dy=-(S.height-.7)*.8;return {C1:{x:S.fit.C1.x,y:S.fit.C1.y+dy},C2:{x:S.fit.C2.x,y:S.fit.C2.y+dy}}}
+  const ap=S.apex||{x:(P.x+E.x)/2,y:-.2};
+  return q2c(P,{x:2*ap.x-(P.x+E.x)/2,y:2*ap.y-(P.y+E.y)/2},E);
 }
-function tail(){return null;
-  const tr=S.trail;if(!S.follow||tr.length<3||!S.land||!S.apex)return null;
-  const l=tr[tr.length-1],b=tr[Math.max(0,tr.length-6)];
-  const dx=l.x-b.x,dy=Math.min(l.y-b.y,-1e-4),E=S.land,cy=2*S.apex.y-(l.y+E.y)/2;
-  return {P:l,C:S.ctrl||{x:l.x+dx/dy*(cy-l.y),y:cy},E,t1:l.t};
+const rot=(P,Q,ang,ar)=>{const dx=(Q.x-P.x)*ar,dy=Q.y-P.y,c=Math.cos(ang),sn=Math.sin(ang);return {x:P.x+(dx*c-dy*sn)/ar,y:P.y+dx*sn+dy*c}};
+function curveK(){
+  const P=S.ball,E=S.land,r=rawCtl(),ar=AR();
+  const ang=(S.dir||0)*Math.PI/180,bend=S.bend||0;
+  let C1=rot(P,r.C1,ang,ar),C2={...r.C2};
+  // Shape: a ball that curves right starts out further left, and the reverse
+  C1={x:C1.x-bend*.3,y:C1.y};C2={x:C2.x-bend*.3,y:C2.y};
+  return {P,C1,C2,E};
 }
+function manualC(){return curveK()}
 function flight(t,W,H){
-  const out=[],T=tail();
-  if(T){
-    for(const q of S.trail){if(q.t>t)break;out.push([q.x*W,q.y*H])}
-    if(t>T.t1){const rem=Math.max(.3,S.hang-(T.t1-S.impact)),p=Math.min(1,(t-T.t1)/rem),u=herm(p,joinSlope(T,rem),.35),n=Math.max(2,Math.ceil(80*u));
-      for(let i=1;i<=n;i++){const q=bez(T.P,T.C,T.E,u*i/n);out.push([q.x*W,q.y*H])}}
-  }else{
-    const C=manualC(),L=arcTab(S.ball,C,S.land),u=progress(t,L),n=Math.max(2,Math.ceil(90*u));
-    for(let i=0;i<=n;i++){const q=bez(S.ball,C,S.land,a2s(L,u*i/n));out.push([q.x*W,q.y*H])}
-  }
+  const out=[],K=curveK(),L=arcTab(K),u=progress(t,L,K),n=Math.max(2,Math.ceil(120*u));
+  for(let i=0;i<=n;i++){const q=b3(K,a2s(L,u*i/n));out.push([q.x*W,q.y*H])}
   return out;
 }
-function keyIdx(){const tr=S.trail,n=tr.length-1;if(n<1)return [];const K=Math.min(5,n),ar=AR(),cum=[0];
-  for(let i=1;i<=n;i++)cum.push(cum[i-1]+Math.hypot((tr[i].x-tr[i-1].x)*ar,tr[i].y-tr[i-1].y));
-  const L=cum[n]||1,out=new Set([n]);for(let k=1;k<K;k++){const target=L*k/K;let bi=1,bd=1e9;for(let i=1;i<n;i++){const d=Math.abs(cum[i]-target);if(d<bd){bd=d;bi=i}}out.add(bi)}
-  return [...out].sort((a,b)=>a-b)}
-function manualC(){
-  if(S.ctrl)return S.ctrl;
-  if(S.follow&&S.fitC)return {x:S.fitC.x,y:S.fitC.y-(S.height-.7)*.8};
-  return {x:2*S.apex.x-(S.ball.x+S.land.x)/2,y:2*S.apex.y-(S.ball.y+S.land.y)/2};
-}
-function arcTab(P,C,E){const ar=AR(),L=[0];let prev=P;for(let i=1;i<=100;i++){const b=bez(P,C,E,i/100);L.push(L[i-1]+Math.hypot((b.x-prev.x)*ar,b.y-prev.y));prev=b}return L}
+function keyIdx(){return []}
+function arcTab(K){const ar=AR(),L=[0];let prev=K.P;for(let i=1;i<=100;i++){const b=b3(K,i/100);L.push(L[i-1]+Math.hypot((b.x-prev.x)*ar,b.y-prev.y));prev=b}return L}
 const s2a=(L,s)=>{const f=clamp(s,0,1)*100,i=Math.min(99,Math.floor(f));return (L[i]+(L[i+1]-L[i])*(f-i))/(L[100]||1)};
 const a2s=(L,a)=>{const tgt=clamp(a,0,1)*L[100];let lo=0,hi=100;while(hi-lo>1){const m=(lo+hi)>>1;if(L[m]<tgt)lo=m;else hi=m}const seg=L[hi]-L[lo]||1;return (lo+(tgt-L[lo])/seg)/100};
-function nearS(P,C,E,q){const ar=AR();let bs=0,bd=1e9;for(let s=0;s<=1.0001;s+=.01){const b=bez(P,C,E,s),d=Math.hypot((b.x-q.x)*ar,b.y-q.y);if(d<bd){bd=d;bs=s}}return bs}
-// AI fit: the smooth curve from the ball to the landing spot that best matches the tracked ball
+// AI fit: the curve that runs closest to the tracked ball. If the ball leaves the frame while climbing, the peak goes well above it.
+function nelder(f,x0,step,it){const n=x0.length;let pts=[x0.slice()];for(let i=0;i<n;i++){const p=x0.slice();p[i]+=step[i];pts.push(p)}let fs=pts.map(f);
+  for(let k=0;k<it;k++){const idx=[...fs.keys()].sort((a,b)=>fs[a]-fs[b]);pts=idx.map(i=>pts[i]);fs=idx.map(i=>fs[i]);
+    const c=Array(n).fill(0);for(let i=0;i<n;i++)for(let j=0;j<n;j++)c[j]+=pts[i][j]/n;const w=pts[n],r=c.map((v,j)=>v+(v-w[j])),fr=f(r);
+    if(fr<fs[0]){const e=c.map((v,j)=>v+2*(v-w[j])),fe=f(e);if(fe<fr){pts[n]=e;fs[n]=fe}else{pts[n]=r;fs[n]=fr}}
+    else if(fr<fs[n-1]){pts[n]=r;fs[n]=fr}
+    else{const ct=c.map((v,j)=>v+.5*(w[j]-v)),fc=f(ct);if(fc<fs[n]){pts[n]=ct;fs[n]=fc}else for(let i=1;i<=n;i++){pts[i]=pts[i].map((v,j)=>pts[0][j]+.5*(v-pts[0][j]));fs[i]=f(pts[i])}}}
+  return {x:pts[0],f:fs[0]}}
 function applyFit(){
-  const tr=S.trail;if(!S.ball||!S.land||tr.length<3){S.fitC=null;S.tfit=null;return}
-  const ar=AR(),P=S.ball,E=S.land,L=tr[tr.length-1],a=tr[Math.min(3,tr.length-1)],n=tr.length-1;
-  // did the ball leave through the top of the frame while still rising?
-  const exitTop=L.y<.07&&L.y<tr[Math.max(0,n-5)].y-.002;
-  const use=tr.filter((q,i)=>i&&q.y>.035);
-  const a0=Math.atan2(a.y-P.y,(a.x-P.x)*ar);let best=null;
-  for(let da=-.2;da<=.2001;da+=.05){const ang=a0+da,ux=Math.cos(ang),uy=Math.sin(ang);
-    for(let d=.05;d<=6;d+=.025){const C={x:P.x+ux*d/ar,y:P.y+uy*d};
-      if(exitTop){let top=1;for(let s=0;s<=1.0001;s+=.02){const y=bez(P,C,E,s).y;if(y<top)top=y}if(top>-.25)continue}
-      let err=0;
-      for(const q of use){let bd=1e9;for(let s=0;s<=1.0001;s+=.025){const b=bez(P,C,E,s),dd=(b.x-q.x)*(b.x-q.x)*ar*ar+(b.y-q.y)*(b.y-q.y);if(dd<bd)bd=dd}err+=bd}
-      if(!best||err<best.err)best={err,C}}}
-  if(!best){S.fitC=null;S.tfit=null;return}
-  S.fitC=best.C;S.tfit={t:L.t,x:L.x,y:L.y,exitTop};
+  const tr=S.trail;if(!S.ball||!S.land||tr.length<3){S.fit=null;S.tfit=null;return}
+  const ar=AR(),P=S.ball,E=S.land,L=tr[tr.length-1],n=tr.length-1;
+  const exitTop=L.y<.07&&L.y<tr[Math.max(0,n-5)].y-.002,PEAK=-.25;
+  const use=tr.filter((q,i)=>i&&q.y>.02&&q.y<.98&&q.x>.01&&q.x<.99);if(use.length<2){S.fit=null;S.tfit=null;return}
+  const mk=v=>({P,C1:{x:v[0],y:v[1]},C2:{x:v[2],y:v[3]},E});
+  const d2=(K,q)=>{let bs=0,bd=1e9;for(let s=0;s<=1.0001;s+=.02){const b=b3(K,s),d=(b.x-q.x)**2*ar*ar+(b.y-q.y)**2;if(d<bd){bd=d;bs=s}}
+    for(let s=Math.max(0,bs-.02);s<=Math.min(1,bs+.02);s+=.002){const b=b3(K,s),d=(b.x-q.x)**2*ar*ar+(b.y-q.y)**2;if(d<bd)bd=d}return bd};
+  const cost=v=>{const K=mk(v);let e=0;for(const q of use)e+=d2(K,q);e/=use.length;
+    let top=1;for(let s=0;s<=1.0001;s+=.04)top=Math.min(top,b3(K,s).y);
+    if(exitTop&&top>PEAK)e+=5*(top-PEAK)**2;
+    if(top<-1.5)e+=(top+1.5)**2;return e};
+  // starting guesses: up along the launch line, bending toward the landing spot
+  const a=tr[Math.min(3,n)],ux=(a.x-P.x),uy=(a.y-P.y),len=Math.hypot(ux*ar,uy)||1;
+  const starts=[];for(const h of [.5,.9,1.4])for(const k of [0,.15])starts.push([P.x+ux/len*h/ar*.9,P.y+uy/len*h*.9,E.x+k,E.y-h]);
+  let best=null;for(const st of starts){const r=nelder(cost,st,[.05,.1,.05,.1],140);if(!best||r.f<best.f)best=r}
+  best=nelder(cost,best.x,[.02,.04,.02,.04],220);
+  const K=mk(best.x);S.fit={C1:K.C1,C2:K.C2};S.tfit={t:L.t,x:L.x,y:L.y,exitTop};
 }
 const hseg=(q,y0,y1,m0,m1)=>{const q2=q*q,q3=q2*q;return (2*q3-3*q2+1)*y0+(q3-2*q2+q)*m0+(-2*q3+3*q2)*y1+(q3-q2)*m1};
-// how far along the curve the ball is at time t: passes through the tracked point at its tracked time
-function progress(t,L){
-  const p=clamp((t-S.impact)/S.hang,0,1),C=manualC();L=L||arcTab(S.ball,C,S.land);
+// how far along the line the ball is at time t: passes through the tracked ball at its tracked time
+function progress(t,L,K){
+  K=K||curveK();L=L||arcTab(K);const p=clamp((t-S.impact)/S.hang,0,1);
   const plain=herm(p,1.3,1);
   if(!(S.follow&&S.trail.length>=3))return plain;
-  const key=S.trail.length+'|'+S.hang+'|'+S.impact+'|'+C.x+','+C.y+'|'+S.land.x+','+S.land.y;
-  if(S._pk!==key){S._pk=key;S._pf=timeFit(C,L)}
+  const key=S.trail.length+'|'+S.hang+'|'+S.impact+'|'+[K.C1.x,K.C1.y,K.C2.x,K.C2.y,K.E.x,K.E.y].join(',');
+  if(S._pk!==key){S._pk=key;S._pf=timeFit(K,L)}
   return S._pf?clamp(S._pf(p),0,1):plain;
 }
-// smooth timing: through the tracked ball (points that sit on the curve, well inside the frame), then on to the landing
-function timeFit(C,L){
-  const ar=AR(),tol=S.ctrl?.09:.035;let pts=[{x:0,y:0}],sPrev=0;
+function timeFit(K,L){
+  const ar=AR(),edited=!!(S.ctrl||S.dir||S.bend),tol=edited?.09:.035;let pts=[{x:0,y:0}],sPrev=0;
+  // a ball that left through the top was seen only on the way up: never match it past the peak
+  let lim=1;if(S.tfit&&S.tfit.exitTop){let top=1;for(let s=0;s<=1.0001;s+=.005){const y=b3(K,s).y;if(y<top){top=y;lim=s}}}
   for(let i=1;i<S.trail.length;i++){const q=S.trail[i];
     if(q.y<.004||q.y>.996||q.x<.004||q.x>.996)continue;
-    // match in order along the curve: each point a little further on than the last, never across the peak
-    let bs=sPrev,bd=1e9;for(let s2=sPrev;s2<=Math.min(1,sPrev+.15)+1e-9;s2+=.0025){const b=bez(S.ball,C,S.land,s2),d=Math.hypot((b.x-q.x)*ar,b.y-q.y);if(d<bd){bd=d;bs=s2}}
+    // match in order along the line: each point a little further on than the last, never across the peak
+    let bs=sPrev,bd=1e9;for(let s2=sPrev;s2<=Math.min(lim,sPrev+.35)+1e-9;s2+=.0025){const b=b3(K,s2),d=Math.hypot((b.x-q.x)*ar,b.y-q.y);if(d<bd){bd=d;bs=s2}}
     if(bd>tol)continue;
     sPrev=bs;pts.push({x:(q.t-S.impact)/S.hang,y:s2a(L,bs)});
   }
@@ -763,15 +773,15 @@ function timeFit(C,L){
   const x1=pts[pts.length-1].x;if(!(x1>.02&&x1<.95)||pts[pts.length-1].y<.005||pts[pts.length-1].y>.98)return null;
   // even out frame-to-frame tracking noise, then keep a few knots
   const many=pts.length>=15,R=many?2:1,step=many?3:1;
-  const sm=pts.map((q,i)=>{if(i<=1||i===pts.length-1)return q;let a=0,n=0;for(let k=Math.max(1,i-R);k<=Math.min(pts.length-1,i+R);k++){a+=pts[k].y;n++}return {x:q.x,y:a/n}});
+  const sm=pts.map((q,i)=>{if(i<=4||i===pts.length-1)return q;const r=i<8?1:R;let a=0,n=0;for(let k=Math.max(1,i-r);k<=Math.min(pts.length-1,i+r);k++){a+=pts[k].y;n++}return {x:q.x,y:a/n}});
   for(let i=1;i<sm.length;i++)sm[i].y=Math.max(sm[i].y,sm[i-1].y+1e-5);
-  const K=[sm[0]];for(let i=step;i<sm.length-1;i+=step)K.push(sm[i]);K.push(sm[sm.length-1]);
-  const last=K[K.length-1];
+  const Kn=[sm[0]];for(let i=1;i<sm.length-1;i++)if(i<=4||i%step===0)Kn.push(sm[i]);Kn.push(sm[sm.length-1]);
+  const last=Kn[Kn.length-1];
   // ball left through the top: the peak is out of view, so time it near the middle of the flight
-  if(S.tfit&&S.tfit.exitTop){let sa=0,top=1;for(let s=0;s<=1.0001;s+=.01){const y=bez(S.ball,C,S.land,s).y;if(y<top){top=y;sa=s}}
-    const ua=s2a(L,sa),pa=Math.max(last.x+.08,.5);if(ua>last.y+.01&&pa<.9)K.push({x:pa,y:ua})}
-  K.push({x:1,y:1});
-  return monoSpline(K,1.25);
+  if(S.tfit&&S.tfit.exitTop){let sa=0,top=1;for(let s=0;s<=1.0001;s+=.01){const y=b3(K,s).y;if(y<top){top=y;sa=s}}
+    const ua=s2a(L,sa),pa=Math.max(last.x+.08,.5);if(ua>last.y+.01&&pa<.9)Kn.push({x:pa,y:ua})}
+  Kn.push({x:1,y:1});
+  return monoSpline(Kn,1.25);
 }
 // monotone cubic through the knots (no overshoot, no speed jumps); endMul sets the arrival pace
 function monoSpline(K,endMul){
@@ -782,17 +792,20 @@ function monoSpline(K,endMul){
   for(let i=0;i<n-1;i++){if(d[i]===0){m[i]=m[i+1]=0;continue}const a=m[i]/d[i],b=m[i+1]/d[i],h=a*a+b*b;if(h>9){const t=3/Math.sqrt(h);m[i]=t*a*d[i];m[i+1]=t*b*d[i]}}
   return x=>{let i=0;while(i<n-2&&x>K[i+1].x)i++;const w=K[i+1].x-K[i].x||1e-6,q=clamp((x-K[i].x)/w,0,1);return hseg(q,K[i].y,K[i+1].y,m[i]*w,m[i+1]*w)};
 }
-function shapeEnds(){const T=tail();return T?{P:T.P,C:T.C,E:T.E}:(S.ball&&S.land&&S.apex?{P:S.ball,C:manualC(),E:S.land}:null)}
-function shapePos(){const k=shapeEnds();if(!k)return null;
-  const vis=s=>{const q=bez(k.P,k.C,k.E,s);return q.x>.03&&q.x<.97&&q.y>.04&&q.y<.96};
+function shapeEnds(){return S.ball&&S.land&&S.apex?curveK():null}
+function shapePos(){const K=shapeEnds();if(!K)return null;
+  const vis=s=>{const q=b3(K,s);return q.x>.03&&q.x<.97&&q.y>.04&&q.y<.96};
   let sh=.5;if(!vis(.5)){let runs=[],st=null;for(let s=.1;s<=.95;s+=.01){if(vis(s)){if(st==null)st=s}else if(st!=null){runs.push([st,s-.01]);st=null}}if(st!=null)runs.push([st,.95]);
     runs.sort((a,b)=>(b[1]-b[0])-(a[1]-a[0]));if(runs.length)sh=(runs[0][0]+runs[0][1])/2}
-  const q=bez(k.P,k.C,k.E,sh);return {x:q.x,y:q.y,s:sh}}
-function peak(){
-  if(!tail())return S.apex;
-  let best=null;for(const q of flight(1e9,1,1))if(!best||q[1]<best.y)best={x:q[0],y:q[1]};
-  return best;
+  const q=b3(K,sh);return {x:q.x,y:q.y,s:sh}}
+// drag the dot: move the line through your finger, bending the nearer end more
+function dragShape(s,x,y){
+  const K=curveK(),q=b3(K,s),dx=x-q.x,dy=y-q.y,w1=3*(1-s)*(1-s)*s,w2=3*(1-s)*s*s,n=w1*w1+w2*w2||1;
+  const r=rawCtl(),ang=-(S.dir||0)*Math.PI/180,ar=AR();
+  const d1=rot({x:0,y:0},{x:dx*w1/n,y:dy*w1/n},ang,ar);
+  S.ctrl={C1:{x:r.C1.x+d1.x,y:r.C1.y+d1.y},C2:{x:r.C2.x+dx*w2/n,y:r.C2.y+dy*w2/n}};
 }
+function peak(){return S.apex}
 function setApex(){
   if(!S.ball||!S.land)return;
   const lo=Math.min(S.ball.y,S.land.y)-.08,hi=-.35;
@@ -994,7 +1007,7 @@ ov.addEventListener('pointermove',e=>{
   if(G.k==='pinch'&&P.size>=2){const [a,b]=[...P.values()],br=box.getBoundingClientRect(),mx=(a.x+b.x)/2-br.left,my=(a.y+b.y)/2-br.top;
     Z.x+=mx-G.mx;Z.y+=my-G.my;G.mx=mx;G.my=my;zoomAt(G.s0*Math.hypot(a.x-b.x,a.y-b.y)/G.d0,mx,my);return}
   if(G.k==='drag'&&S.drag){let {x,y}=rel(e);
-    if(S.drag==='shape'){const k=shapeEnds();if(k){const sv=G.s||.5,a=(1-sv)*(1-sv),c=sv*sv,b=2*(1-sv)*sv,xx=clamp(x,0,1),yy=clamp(y,0,1);S.ctrl={x:(xx-a*k.P.x-c*k.E.x)/b,y:(yy-a*k.P.y-c*k.E.y)/b};ui()}return}
+    if(S.drag==='shape'){if(shapeEnds()){dragShape(G.s||.5,clamp(x,0,1),clamp(y,0,1));ui()}return}
     x=clamp(x,0,1);y=clamp(y,0,1);
     if(S.drag==='dot'){if(Math.hypot(e.clientX-G.sx,e.clientY-G.sy)>4)G.moved=true;
       if(G.moved){const o=G.orig,c=o[G.i];if(!c)return;const dx=x-c.x,dy=y-c.y,hi=G.hi==null?o.length-1:G.hi;
@@ -1106,7 +1119,16 @@ async function detect(){
 $('tap').onclick=()=>{S.mode=S.mode==='impact'?null:'impact';vid.pause();ui()};
 $('setLandT').onclick=()=>{vid.pause();const d=vid.currentTime-S.impact;if(d<.5){$('s2l').textContent='Scrub forward to the frame where the ball lands first.';return}landFromFrame();if(!S.trimSet)defaultTrim();ui()};
 
-$('resetShape').onclick=()=>{S.ctrl=null;ui()};
+$('resetShape').onclick=()=>{S.ctrl=null;S.dir=0;S.bend=0;shapeUI();ui()};
+const dirS=$('dirS'),bendS=$('bendS');
+function shapeUI(){dirS.value=S.dir||0;bendS.value=S.bend||0;
+  const d=+(S.dir||0),b=Math.round((S.bend||0)*100);
+  $('dirV').textContent=d?`${Math.abs(d)}° ${d>0?'right':'left'}`:'Straight';
+  $('bendV').textContent=b?`Curves ${b>0?'right':'left'} ${Math.abs(b)}`:'Straight'}
+const showEnd=()=>{if(S.land&&vid.paused&&vid.currentTime<S.impact+S.hang)vid.currentTime=Math.min(vid.duration,S.impact+S.hang)};
+dirS.oninput=()=>{S.dir=+dirS.value;shapeUI();ui();showEnd()};
+bendS.oninput=()=>{S.bend=+bendS.value;shapeUI();ui();showEnd()};
+shapeUI();
 $('detBtn').onclick=()=>{if(S.mode==='trace')S.mode=null;detect();ui()};
 $('traceBtn').onclick=()=>{
   if(S.mode==='trace'){S.mode=null;ui();return}
@@ -1196,7 +1218,7 @@ function ui(){
   const s=$('s1st');s.className='st'+(has?' ok':'');s.textContent=has?`Impact at ${fmt(S.impact)}`:'Not set yet';
   const l=$('s2l');l.className='st'+(S.land?' ok':'');l.textContent=S.land?(S.landTimed?`Lands at ${fmt(S.impact+S.hang)}, ${S.hang.toFixed(2)} s after impact. Drag the yellow Lands marker to adjust the spot.`:'Landing spot set. To match the timing, scrub to the frame where the ball lands and tap Ball lands on this frame.'):'Not set yet';
   $('landTrow').hidden=!S.land;$('detRow').hidden=!S.land;$('editRow').hidden=!S.land;$('editHelp').hidden=!S.land;
-  $('resetShape').hidden=!S.ctrl;
+  $('resetShape').hidden=!(S.ctrl||S.dir||S.bend);
   $('traceBtn').textContent=S.mode==='trace'?'Done':'Tap ball positions';$('traceUndo').hidden=!S.trail.some(q=>q.m);
   $('trimV').textContent=done?`${fmt(S.tin)} to ${fmt(S.tout)} · ${(S.tout-S.tin).toFixed(1)} s`:'';
   const h=$('hint');h.hidden=!S.mode;h.textContent=S.mode==='impact'?'Scrub to impact, then tap the ball':S.mode==='trace'?'Tap the ball · it steps ahead 3 frames each tap':'Scrub to the frame it lands, then tap the spot · pinch to zoom';
@@ -1356,7 +1378,7 @@ $('save').onclick=async()=>{
   try{await dl.save({filename:`${cleanName(S.name)} tracer.${S.out.ext}`,data:S.out.blob});st.className='st ok';st.textContent='Saved.'}
   catch(e){const c=e&&e.code;st.className='st';st.textContent=c==='declined'?'Save cancelled.':c==='rate_limited'?'A save prompt is already open. Try again in a moment.':c==='host_unavailable'?'This app can’t save files. Open the page in a browser to save it.':'Couldn’t save here. Open the page on claude.ai in a browser.'}
 };
-function syncControls(){
+function syncControls(){if(typeof shapeUI==="function")shapeUI();
   hang.max=Math.max(12,Math.ceil(S.hang));hang.value=S.hang;$('hangV').textContent=S.hang.toFixed(2)+' s';wid.value=S.width;$('widV').textContent=S.width;lab.value=S.label||'';
   fade.value=S.fade;fadeTxt();ht.value=S.height;htTxt();fol.checked=S.follow;
   for(const x of $('sw').children)x.setAttribute('aria-pressed',x.dataset.c===S.color);
