@@ -1033,10 +1033,10 @@ function tapAt(x,y){
   if(S.mode==='impact'){vid.pause();S.impact=vid.currentTime;S.ball={x,y};S.trail=[];S.land=null;S.apex=null;S.mode=W.built&&W.step===2?null:'land';$('s2st').textContent='';ui();return}
   if(S.mode==='trace'){
     const t=vid.currentTime;if(S.impact==null||t<=S.impact+.005){$('s2st').textContent='Step forward past impact first, then tap the ball.';return}
-    const man=S.trail.filter(q=>q.m&&Math.abs(q.t-t)>.005);man.push({t,x,y,m:1});
-    S.trail=mergeTrail(S.trail.filter(q=>!q.m).length?S.trail.filter(q=>!q.m):[{t:S.impact,x:S.ball.x,y:S.ball.y}],man);
-    if(S.trail[0].t>S.impact)S.trail.unshift({t:S.impact,x:S.ball.x,y:S.ball.y});
-    setApex();applyFit();ui();vid.currentTime=Math.min(vid.duration,t+3*STEP);
+    const man=S.trail.filter(q=>q.m&&Math.abs(q.t-t)>.005);man.push({t,x,y,m:1});man.sort((a,b)=>a.t-b.t);
+    // your taps win: drop the AI's points and any hand-bent shape so the line goes through your dots
+    S.trail=[{t:S.impact,x:S.ball.x,y:S.ball.y},...man];S.ctrl=null;S.dir=0;S.bend=0;if(typeof shapeUI==='function')shapeUI();
+    setApex();applyFit();ui();vid.currentTime=Math.min(vid.duration,t+(man.length<3?2:4)*STEP);
     $('s2st').className='st';$('s2st').textContent=`${man.length} ball position${man.length>1?'s':''} tapped. Keep tapping until you lose sight of it, then tap Done.`;return;
   }
   if(S.mode==='land'){S.land={x,y};S.mode=null;landFromFrame();setApex();defaultTrim();ui();if(vid.videoWidth)S.thumb=makeThumb(vid,S.impact+S.hang+.01);(S.trail.length?Promise.resolve():detect()).then(()=>cloudCopy())}
@@ -1199,7 +1199,7 @@ async function detect(){
       if(!cand||dist>cand.d)cand={d:dist,k:k0,x:c0.x,y:c0.y}}if(cand)break}
       if(cand)best=[{k:cand.k,x:cand.x,y:cand.y}]}
     const pts=(best||[]).map(p=>({t:fr[p.k].t,x:(p.x/k2+X0)/VW,y:p.y/k2/VH}));
-    const man=S.trail.filter(q=>q.m);
+    const man=[];// Detect starts fresh; hand taps are cleared
     if(!pts.length){S.trail=man.length?mergeTrail([{t:S.impact,x:S.ball.x,y:S.ball.y}],man):[];setApex();applyFit();st.textContent=man.length?"Couldn't pick out the ball, so the line follows the positions you tapped.":"Couldn't pick out the ball. Tap ball positions to show the app where it went, or drag the white dot.";return}
     S.trail=mergeTrail([{t:S.impact,x:S.ball.x,y:S.ball.y},...pts],man);applyFit();S.ctrl=null;
     setApex();
@@ -1225,9 +1225,10 @@ shapeUI();
 $('detBtn').onclick=()=>{if(S.mode==='trace')S.mode=null;detect();ui()};
 $('traceBtn').onclick=()=>{
   if(S.mode==='trace'){S.mode=null;ui();return}
-  S.mode='trace';vid.pause();const last=S.trail.length?S.trail[S.trail.length-1].t:S.impact;vid.currentTime=Math.min(vid.duration,Math.max(S.impact,last)+3*STEP);ui();
+  S.mode='trace';vid.pause();const man=S.trail.filter(q=>q.m),last=man.length?man[man.length-1].t:S.impact;vid.currentTime=Math.min(vid.duration,last+2*STEP);ui();
+  $('s2st').className='st';$('s2st').textContent=man.length?'Carry on tapping the ball from where you left off.':'This is the frame just after impact. Tap the ball, and the video steps forward a couple of frames each time. Keep going until you lose it, then tap Done.';
 };
-$('traceUndo').onclick=()=>{const man=S.trail.filter(q=>q.m);if(!man.length)return;const lastM=man[man.length-1];S.trail=S.trail.filter(q=>q!==lastM);if(S.trail.length<2&&!S.trail.some(q=>q.m))S.trail=S.trail.filter(q=>q.m);vid.currentTime=lastM.t;setApex();applyFit();ui()};
+$('traceUndo').onclick=()=>{const man=S.trail.filter(q=>q.m);if(!man.length)return;const lastM=man[man.length-1];S.trail=S.trail.filter(q=>q!==lastM);if(!S.trail.some(q=>q.m))S.trail=[];vid.currentTime=lastM.t;setApex();applyFit();ui()};
 $('tapLand').onclick=()=>{S.mode=S.mode==='land'?null:'land';vid.pause();ui()};
 const ht=$('ht'),fol=$('follow');ht.value=S.height;fol.checked=S.follow;
 const htTxt=()=>$('htV').textContent=Math.round(S.height*100)+'%';htTxt();
