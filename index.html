@@ -309,6 +309,7 @@ details.wmap summary{font-weight:600;cursor:pointer;min-height:32px;display:flex
       <p style="margin-top:4px">Once per clip, show the app where the green is in your video, so it can line the map up with your camera. Then pick the landing on the map or type the yards, and the tracer lands there.</p>
       <div class="row"><button id="mCal">Tap the green in the video</button></div>
       <p class="st" id="mLinkSt" style="margin-top:6px"></p>
+      <div class="row" id="mLyRow" hidden><button id="mLy0">Reset height</button></div>
     </div>
   </section>
   <section id="s4" class="off">
@@ -1028,7 +1029,9 @@ function landFromFrame(){
 function defaultTrim(){if(!S.trimSet){S.tin=Math.max(0,S.impact-3);S.tout=Math.min(vid.duration||1e9,S.impact+S.hang+2.5)}}
 const P=new Map();let G=null;
 // you moved Lands yourself, so the hole map stops placing it (otherwise it snaps back next time the video opens)
-function handLand(){if(S.map&&S.map.link){S.map.link=false;if(typeof mapUI==='function')mapUI()}}
+function handLand(){}// with the map placing the landing, moving Lands by hand only changes its height (see setLandY)
+const linked=()=>!!(S.map&&S.map.link&&S.map.cal&&S.map._py!=null);
+function setLandY(x,y){if(linked()){S.map.ly=y-S.map._py;S.land={x:S.land?S.land.x:x,y:clamp(y,0,1)};if(typeof mapUI==='function')mapUI()}else S.land={x,y}}
 function tapAt(x,y){
   x=clamp(x,0,1);y=clamp(y,0,1);
   if(S.mode==='mapcal'){S.map.cal={x,y};S.mode=null;syncVideoLand(true);mapUI();ui();return}
@@ -1041,7 +1044,7 @@ function tapAt(x,y){
     setApex();applyFit();ui();vid.currentTime=Math.min(vid.duration,t+(man.length<3?2:4)*STEP);
     $('s2st').className='st';$('s2st').textContent=`${man.length} ball position${man.length>1?'s':''} tapped. Keep tapping until you lose sight of it, then tap Done.`;return;
   }
-  if(S.mode==='land'){S.land={x,y};S.landBack=null;handLand();S.mode=null;landFromFrame();setApex();defaultTrim();ui();if(vid.videoWidth)S.thumb=makeThumb(vid,S.impact+S.hang+.01);(S.trail.length?Promise.resolve():detect()).then(()=>cloudCopy())}
+  if(S.mode==='land'){setLandY(x,y);S.landBack=null;S.mode=null;landFromFrame();setApex();defaultTrim();ui();if(vid.videoWidth)S.thumb=makeThumb(vid,S.impact+S.hang+.01);(S.trail.length?Promise.resolve():detect()).then(()=>cloudCopy())}
 }
 ov.addEventListener('pointerdown',e=>{
   if(S.exporting)return;
@@ -1076,7 +1079,7 @@ ov.addEventListener('pointermove',e=>{
       if(G.moved){const o=G.orig,c=o[G.i];if(!c)return;const dx=x-c.x,dy=y-c.y,hi=G.hi==null?o.length-1:G.hi;
         S.trail=o.map((q,j)=>{let w=0;if(j===G.i)w=1;else if(j>G.lo&&j<G.i)w=(q.t-o[G.lo].t)/((c.t-o[G.lo].t)||1);else if(j>G.i&&j<=hi)w=G.hi==null?1:(o[hi].t-q.t)/((o[hi].t-c.t)||1);
           return w>0?{...q,x:q.x+dx*w,y:q.y+dy*w,...(j===G.i?{m:1}:{})}:q});S.sel=G.i}return}
-    const keep=S.ctrl;if(S.drag==='ball'){S.trail=[];S.ball={x,y}}else S.land={x,y};setApex();applyFit();if(S.drag==='land'&&keep)S.ctrl=keep;return}
+    const keep=S.ctrl;if(S.drag==='ball'){S.trail=[];S.ball={x,y}}else setLandY(x,y);setApex();applyFit();if(S.drag==='land'&&keep)S.ctrl=keep;return}
   if(G.k==='tap'&&Math.hypot(e.clientX-G.sx,e.clientY-G.sy)>8&&Z.s>1)G={k:'pan',lx:G.lx,ly:G.ly,fromTap:true};
   if(G.k==='tap'){G.lx=e.clientX;G.ly=e.clientY;return}
   if(G.k==='pan'){Z.x+=e.clientX-G.lx;Z.y+=e.clientY-G.ly;G.lx=e.clientX;G.ly=e.clientY;applyZ()}
@@ -1728,11 +1731,12 @@ function syncVideoLand(force){
   if(!m.cal){if(st)st.textContent='Tap the green in the video first.';return}
   if(!S.ball||S.impact==null){if(st)st.textContent='Mark impact first.';return}
   const q=projectToVideo(mapLand());if(!q){if(st)st.textContent='That spot is outside what the camera sees.';return}
-  const off=q.x<0||q.x>1||q.y<0||q.y>1,nq={x:clamp(q.x,0,1),y:clamp(q.y,0,1)};
-  if(st)st.textContent=off?'The landing is out of the camera’s view, so the line ends at the edge of the frame.':'Video landing follows the map.';
+  m._py=q.y;const ly=m.ly||0,off=q.x<0||q.x>1||q.y<0||q.y>1,nq={x:clamp(q.x,0,1),y:clamp(q.y+ly,0,1)};
+  if(st)st.textContent=off?'The landing is out of the camera’s view, so the line ends at the edge of the frame.':'The map sets where it lands. Drag the yellow Lands up or down to match the height of the ground there (for uphill or downhill landings).'+(Math.abs(ly)>.002?' Height adjusted.':'');const lr=$('mLyRow');if(lr)lr.hidden=!(Math.abs(ly)>.002);
   if(!force&&S.land&&Math.abs(S.land.x-nq.x)<.002&&Math.abs(S.land.y-nq.y)<.002)return;
   const keep=S.ctrl;S.land=nq;setApex();applyFit();if(keep)S.ctrl=keep;
 }
+$('mLy0').onclick=()=>{S.map.ly=0;syncVideoLand(true);mapUI();ui()};
 $('mLink').onchange=()=>{S.map.link=$('mLink').checked;syncVideoLand(true);mapUI();ui()};
 $('mCal').onclick=()=>{S.mode=S.mode==='mapcal'?null:'mapcal';vid.pause();if(S.mode&&S.land&&S.impact!=null&&vid.currentTime<S.impact+S.hang)vid.currentTime=Math.min(vid.duration,S.impact+S.hang);ui()};
 
