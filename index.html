@@ -186,6 +186,21 @@ select,input[type=number]{width:100%;min-height:44px;border:1px solid var(--line
 #sTerm{margin:0 0 0 6px!important}
 progress{width:100%;height:10px;accent-color:var(--accent);margin-top:10px}
 #out{width:100%;border-radius:10px;margin-top:10px;background:#000;max-height:360px}
+.wstep{padding:10px 0 4px}
+.wstep>h3{font-size:26px;margin-bottom:2px}
+.wstep .wsub{font:700 19px/1.2 "Barlow Condensed",sans-serif;margin:16px 0 2px;color:var(--ink)}
+.wstep section{padding:0!important;border:0!important}
+.wstep section>h3{display:none}
+#wprog{display:flex;gap:4px;margin:6px 0 2px}
+#wprog i{flex:1;height:4px;border-radius:2px;background:var(--line)}
+#wprog i.on{background:var(--accent)}
+#wnav{position:sticky;bottom:0;display:flex;gap:8px;align-items:center;background:var(--panel);padding:10px 0 2px;margin-top:8px;border-top:1px solid var(--line);z-index:5}
+#wnav .wl{flex:1;text-align:center;font-weight:600;font-size:14px;color:var(--mute)}
+#wnav button{min-width:96px}
+details.wmap{margin-top:14px;border:1px solid var(--line);border-radius:12px;padding:8px 12px}
+details.wmap summary{font-weight:600;cursor:pointer;min-height:32px;display:flex;align-items:center}
+#wjump{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+@media(max-width:900px){body:has(#editor:not([hidden])) header{display:none}#zoombar{display:none!important}#b10,#f10{display:none}#transport{flex-wrap:nowrap!important;gap:6px!important}#transport #scrub{flex:1;min-width:60px}#ptop{margin-bottom:4px}main{padding-top:10px!important}#wnav{position:fixed;left:0;right:0;bottom:0;padding:10px 16px calc(10px + env(safe-area-inset-bottom));box-shadow:0 -4px 16px rgba(0,0,0,.12)}#panel{margin-bottom:76px}}
 </style>
 <aside id="panel">
   <section id="s0" hidden>
@@ -211,7 +226,7 @@ progress{width:100%;height:10px;accent-color:var(--accent);margin-top:10px}
     <div class="row" id="landTrow" hidden><button id="setLandT">Ball lands on this frame</button></div>
     <div class="row" id="detRow" hidden style="margin-top:8px"><button id="detBtn" class="go">Detect ball flight</button><button id="traceBtn">Tap ball positions</button><button id="traceUndo" hidden>Undo tap</button></div>
     <div class="row" id="editRow" hidden style="margin-top:8px"><button id="resetShape" hidden>Reset shape</button></div>
-    <p id="editHelp" hidden style="margin-top:8px">Pause the video to edit. Drag the white dot on the line to nudge the curve, and drag Lands to move where it finishes. Direction turns the launch left or right; Shape bends the flight left or right. Reset shape goes back to the AI’s fit.</p>
+    <p id="editHelp" hidden style="margin-top:8px">Pause the video, then press anywhere on the dotted line and drag it to bend the flight. Drag Lands to move where it finishes. Direction turns the launch left or right; Shape bends it left or right. Reset shape goes back to the AI’s fit.</p>
     <label class="f" for="ht">Peak height <span id="htV"></span></label>
     <input type="range" id="ht" min="0" max="1" step="0.01">
     <label class="f" for="dirS">Direction <span id="dirV"></span></label>
@@ -692,7 +707,7 @@ vid.addEventListener('error',noPlay);
 
 function size(){
   if(!vid.videoWidth)return;
-  const ar=vid.videoWidth/vid.videoHeight,cw=$('stageCol').clientWidth,maxH=Math.max(260,innerHeight*.68);
+  const ar=vid.videoWidth/vid.videoHeight,cw=$('stageCol').clientWidth,maxH=Math.max(260,innerHeight*(innerWidth<=900?.55:.68));
   let w=cw,h=w/ar;if(h>maxH){h=maxH;w=h*ar}
   box.style.width=w+'px';box.style.height=h+'px';resetZ();
   const d=devicePixelRatio||1;ov.width=Math.round(w*d);ov.height=Math.round(h*d);
@@ -967,8 +982,7 @@ function drawHandles(ctx,W,H,d){
     const pts=flight(1e9,W,H);ctx.beginPath();ctx.moveTo(pts[0][0],pts[0][1]);for(const q of pts)ctx.lineTo(q[0],q[1]);ctx.stroke();ctx.setLineDash([]);
   }
   if(S.mode==='trace')S.trail.forEach((q,i)=>{if(!i||!q.m)return;ctx.fillStyle='#ffd60a';ctx.beginPath();ctx.arc(q.x*W,q.y*H,4*d,0,7);ctx.fill()});
-  const sp=S.land&&shapePos();
-  if(sp){const x=sp.x*W,y=sp.y*H;ctx.fillStyle='#fff';ctx.strokeStyle=S.color;ctx.lineWidth=3*d;ctx.beginPath();ctx.arc(x,y,9*d,0,7);ctx.fill();ctx.stroke()}
+  if(S.drag==='shape'&&G&&G.s!=null&&S.ball&&S.land){const q=b3(curveK(),G.s);ctx.fillStyle='rgba(255,255,255,.9)';ctx.strokeStyle=S.color;ctx.lineWidth=2.5*d;ctx.beginPath();ctx.arc(q.x*W,q.y*H,7*d,0,7);ctx.fill();ctx.stroke()}
   if(S.ball){ctx.strokeStyle='#fff';ctx.lineWidth=2.5*d;ctx.beginPath();ctx.arc(S.ball.x*W,S.ball.y*H,11*d,0,7);ctx.stroke()}
   ctx.font=`600 ${13*d}px Barlow,sans-serif`;ctx.textAlign='center';
   for(const [p,name] of [[S.land,'Lands']]){
@@ -1016,7 +1030,7 @@ const P=new Map();let G=null;
 function tapAt(x,y){
   x=clamp(x,0,1);y=clamp(y,0,1);
   if(S.mode==='mapcal'){S.map.cal={x,y};S.mode=null;syncVideoLand(true);mapUI();ui();return}
-  if(S.mode==='impact'){vid.pause();S.impact=vid.currentTime;S.ball={x,y};S.trail=[];S.land=null;S.apex=null;S.mode='land';$('s2st').textContent='';ui();return}
+  if(S.mode==='impact'){vid.pause();S.impact=vid.currentTime;S.ball={x,y};S.trail=[];S.land=null;S.apex=null;S.mode=W.built&&W.step===2?null:'land';$('s2st').textContent='';ui();return}
   if(S.mode==='trace'){
     const t=vid.currentTime;if(S.impact==null||t<=S.impact+.005){$('s2st').textContent='Step forward past impact first, then tap the ball.';return}
     const man=S.trail.filter(q=>q.m&&Math.abs(q.t-t)>.005);man.push({t,x,y,m:1});
@@ -1036,13 +1050,14 @@ ov.addEventListener('pointerdown',e=>{
   const {x,y,r}=rel(e);
   if(S.mode){G={k:'tap',sx:e.clientX,sy:e.clientY,lx:e.clientX,ly:e.clientY};return}
   if(vid.paused){
-    const near=p=>p&&Math.hypot((p.x-x)*r.width,(p.y-y)*r.height)<26;
-    const sp=S.land&&shapePos();
-    if(near(sp)){S.drag='shape';G={k:'drag',s:sp.s};e.preventDefault();return}
-    if(near(S.land)){S.drag='land';G={k:'drag'};e.preventDefault();return}
+    const near=p=>p&&Math.hypot((p.x-x)*r.width,(p.y-y)*r.height)<26,stp=W.built?W.step:5;
+    if((stp===3||stp===5)&&near(S.land)){S.drag='land';G={k:'drag'};e.preventDefault();return}
+    if(stp===5&&S.ball&&S.land&&S.apex){// press anywhere on the line and drag it
+      const K=curveK();let bs=-1,bd=1e9;for(let t=.04;t<=.97;t+=.004){const q=b3(K,t),dd=Math.hypot((q.x-x)*r.width,(q.y-y)*r.height);if(dd<bd){bd=dd;bs=t}}
+      if(bd<24&&!near(S.ball)){S.drag='shape';G={k:'drag',s:bs};e.preventDefault();ui();return}}
     let bi=-1,bd=1e9;const keys=keyIdx();S.trail.forEach((q,i)=>{if(!i||!keys.includes(i))return;const dd=Math.hypot((q.x-x)*r.width,(q.y-y)*r.height);if(dd<22&&dd<bd){bd=dd;bi=i}});
     if(false&&bi>0){const ks=keyIdx(),j=ks.indexOf(bi);S.drag='dot';G={k:'drag',i:bi,lo:j>0?ks[j-1]:0,hi:j<ks.length-1?ks[j+1]:null,orig:S.trail.map(q=>({...q})),moved:false,sx:e.clientX,sy:e.clientY};e.preventDefault();return}
-    if(near(S.ball)){S.drag='ball';G={k:'drag'};e.preventDefault();return}
+    if((stp===2||stp===5)&&near(S.ball)){S.drag='ball';G={k:'drag'};e.preventDefault();return}
     if(S.sel!=null){S.sel=null;ui()}
   }
   G=Z.s>1?{k:'pan',lx:e.clientX,ly:e.clientY}:null;
@@ -1300,6 +1315,7 @@ function ui(){
   $('resetShape').hidden=!(S.ctrl||S.dir||S.bend);
   $('traceBtn').textContent=S.mode==='trace'?'Done':'Tap ball positions';$('traceUndo').hidden=!S.trail.some(q=>q.m);
   $('trimV').textContent=done?`${fmt(S.tin)} to ${fmt(S.tout)} · ${(S.tout-S.tin).toFixed(1)} s`:'';
+  if(typeof wUI==='function')wUI();
   const h=$('hint');h.hidden=!S.mode;h.textContent=S.mode==='mapcal'?'Tap the green or the flag · pinch to zoom':S.mode==='impact'?'Scrub to impact, then tap the ball':S.mode==='trace'?'Tap the ball · it steps ahead 3 frames each tap':'Scrub to the frame it lands, then tap the spot · pinch to zoom';
 }
 
@@ -1698,6 +1714,77 @@ function syncVideoLand(force){
 }
 $('mLink').onchange=()=>{S.map.link=$('mLink').checked;syncVideoLand(true);mapUI();ui()};
 $('mCal').onclick=()=>{S.mode=S.mode==='mapcal'?null:'mapcal';vid.pause();if(S.mode&&S.land&&S.impact!=null&&vid.currentTime<S.impact+S.hang)vid.currentTime=Math.min(vid.duration,S.impact+S.hang);ui()};
+
+/* ---------- step-by-step editor: one screen per step, with Back and Next ---------- */
+const WST=[null,'Trim','Impact','Landing','Ball flight','Fine-tune','Extras','Finish'];
+const W={step:1,pid:null,auto:null,built:false};
+function buildWizard(){
+  const pn=$('panel'),mk=n=>{const d=document.createElement('div');d.className='wstep';d.dataset.step=n;d.hidden=true;d.innerHTML=`<h3>${WST[n]}</h3>`;return d};
+  const sub=t=>{const h=document.createElement('div');h.className='wsub';h.textContent=t;return h};
+  const para=(t,id)=>{const p=document.createElement('p');p.textContent=t;if(id)p.id=id;return p};
+  // gather everything first, while it's still where it started
+  const R={s0:$('s0'),s1:$('s1'),s4:$('s4'),s5:$('s5'),s2:$('s2'),s3:$('s3'),s6:$('s6'),
+    landIntro:$('s2').querySelector('p'),landRow:$('tapLand').parentNode,s2l:$('s2l'),landTrow:$('landTrow'),
+    mapTrio1:$('mShape').closest('.trio'),mPicRow:$('mPicRow'),mOsmNote:$('mOsmNote'),mapTrio2:$('mYds').closest('.trio'),mEdLab:$('mEd').previousElementSibling,mEd:$('mEd'),mInfo:$('mInfo'),mTeeRow:$('mTee').parentNode,mLinkLab:$('mLink').closest('label'),mLinkRow:$('mLinkRow'),
+    mShowLab:$('mShow').closest('label'),mPosLab:$('mPos').previousElementSibling,mPos:$('mPos'),
+    detRow:$('detRow'),s2st:$('s2st'),folLab:$('follow').closest('label'),
+    editHelp:$('editHelp'),editRow:$('editRow'),htLab:$('ht').previousElementSibling,ht:$('ht'),dirLab:$('dirS').previousElementSibling,dirS:$('dirS'),bendLab:$('bendS').previousElementSibling,bendS:$('bendS'),
+    hangLab:$('hang').previousElementSibling,hang:$('hang'),hangP:$('hang').nextElementSibling};
+  R.mShowP=R.mShowLab.nextElementSibling;
+  const st=[null];for(let n=1;n<=7;n++)st.push(mk(n));
+  const pr=document.createElement('div');pr.id='wprog';pr.innerHTML='<i></i>'.repeat(7);
+  // 1 Trim
+  st[1].append(para('','wTrimNote'),R.s0);
+  // 2 Impact
+  st[2].append(R.s1);
+  // 3 Landing, with the hole map as a way to place it
+  const det=document.createElement('details');det.className='wmap';det.innerHTML='<summary>Use the hole map to place it</summary>';
+  det.append(para('Pick the hole on the scorecard in Extras for the real layout. Set where it landed here, or type the yards.'),R.mapTrio1,R.mPicRow,R.mOsmNote,R.mapTrio2,R.mEdLab,R.mEd,R.mInfo,R.mTeeRow,R.mLinkLab,R.mLinkRow);
+  st[3].append(R.landIntro,R.landRow,R.s2l,R.landTrow,det);
+  // 4 Ball flight
+  st[4].append(para('The AI goes frame by frame to find the ball, then builds the line from where it flew. If it misses, tap the ball yourself in a few frames.'),R.detRow,R.s2st,R.folLab);
+  // 5 Fine-tune
+  st[5].append(R.editHelp,R.editRow,R.htLab,R.ht,R.dirLab,R.dirS,R.bendLab,R.bendS,R.hangLab,R.hang,R.hangP);
+  // 6 Extras
+  const look=[...R.s3.children].filter(c=>c.tagName!=='H3');
+  st[6].append(sub('Line look'),...look,sub('Hole map'),R.mShowLab,R.mShowP,R.mPosLab,R.mPos,sub('Scorecard'),R.s5);
+  // 7 Finish
+  const jump=document.createElement('div');jump.id='wjump';
+  for(let n=1;n<=6;n++){const b=document.createElement('button');b.textContent=`${n}. ${WST[n]}`;b.onclick=()=>wGo(n);jump.append(b)}
+  st[7].append(R.s4,sub('Go back and change'),jump);
+  for(const x of [R.s2,R.s3,R.s6]){x.hidden=true;x.style.display="none"}
+  const nav=document.createElement('div');nav.id='wnav';nav.innerHTML='<button id="wBack">Back</button><span class="wl" id="wLab"></span><button id="wNext" class="go">Next</button>';
+  pn.prepend(pr);for(let n=1;n<=7;n++)pn.append(st[n]);pn.append(nav);
+  $('wBack').onclick=()=>wGo(W.step-1);$('wNext').onclick=()=>{const why=wBlock(W.step);if(why){$('wLab').textContent=why;return}wGo(W.step+1)};
+  W.built=true;
+}
+// what's still needed before moving on from a step
+function wBlock(n){const loaded=!$('stage').hidden;
+  if(!loaded)return 'Pick a video first';
+  if(S.converting)return 'Wait for the clip to finish';
+  if(n===2&&!S.ball)return 'Tap the ball at impact first';
+  if(n===3&&!S.land)return 'Tap where it lands first';
+  return ''}
+function wGo(n){
+  n=clamp(n,1,7);if(n>W.step){for(let k=W.step;k<n;k++){if(wBlock(k)){n=k;break}}}
+  if(S.mode&&S.mode!=='trace')S.mode=null;
+  W.step=n;
+  if(n===2&&!S.ball){vid.pause();S.mode='impact'}
+  if(n===3&&!S.land){vid.pause();S.mode='land'}
+  if(n===4&&S.land&&W.auto!==S.pid&&!S.trail.some(q=>!q.m&&S.trail.indexOf(q)>0)){W.auto=S.pid;setTimeout(()=>{if(W.step===4)$('detBtn').click()},50)}
+  ui();
+  const top=$('panel').getBoundingClientRect().top;if(top<0)$('panel').scrollIntoView({block:'start',behavior:'smooth'});
+}
+function wUI(){
+  if(!W.built)return;
+  if(W.pid!==S.pid){W.pid=S.pid;W.step=S.land?7:S.ball?3:1;W.auto=S.land?S.pid:null;S.mode=W.step===3&&!S.land?'land':null}
+  document.querySelectorAll('.wstep').forEach(d=>d.hidden=+d.dataset.step!==W.step);
+  document.querySelectorAll('#wprog i').forEach((b,i)=>b.classList.toggle('on',i<W.step));
+  $('wBack').disabled=W.step===1||S.exporting;$('wNext').hidden=W.step===7;$('wNext').disabled=S.exporting;
+  $('wLab').textContent=`Step ${W.step} of 7 · ${WST[W.step]}`;
+  const tn=$('wTrimNote');if(tn)tn.textContent=$('s0').hidden?(S.trimmed||S.vc?'This clip is already cut down. Tap Next.':'This clip is short enough to work with. Tap Next.'):'';
+}
+buildWizard();
 $('save').onclick=async()=>{
   const dl=await getDL(),st=$('s4st');if(!dl)return;
   if(!S.out&&S.exp){st.textContent='Preparing…';const b=await exportBlob(S.exp);if(b)S.out={blob:b,ext:S.exp.ext,url:URL.createObjectURL(b)}}
