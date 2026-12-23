@@ -62,6 +62,17 @@ main{max-width:1240px;margin:0 auto;padding:20px 16px 40px;display:grid;grid-tem
 .hhead{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:6px}
 .hhead h2{font-size:36px}
 .hn{color:var(--mute);margin:0 0 16px;font-size:15px}
+#rgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px;margin-bottom:24px}#rgrid:empty{display:none}
+#reel{max-width:1100px;margin:0 auto;padding:16px}#rtop{display:flex;gap:10px;align-items:center;margin-bottom:14px}#rtop input{flex:1;min-width:0}
+.rcols{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px;align-items:start}@media(max-width:800px){.rcols{grid-template-columns:1fr}}
+.rcard{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}.rcard h3{margin:0 0 6px}
+#rBar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:8px}#rBar i{display:block;height:100%;width:0;background:var(--accent)}#rBar.over i{background:#d0142c}
+#rList{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:8px}
+.rr{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:6px}.rr img,.rr .ph{width:44px;height:58px;object-fit:cover;border-radius:6px;background:#0d2a1d;flex:none}
+.rr .rm{flex:1;min-width:0}.rr .rm b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rr .rm small{color:var(--mute)}.rr .rm .warn{color:#b5530b}
+.rr button{min-height:36px;padding:4px 10px}#rOut{width:100%;max-height:60vh;margin-top:10px;border-radius:10px;background:#000}#rPg{width:100%;margin-top:10px}
+#rPick{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px}.rp{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel);display:flex;flex-direction:column;padding:0;text-align:left;min-height:0}
+.rp img,.rp .ph{width:100%;aspect-ratio:9/12;object-fit:cover;display:block;background:#0d2a1d}.rp span{padding:6px 8px;font-size:13px}.rp small{display:block;color:var(--mute)}.rp[disabled]{opacity:.55}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px;margin-bottom:24px}
 .pc{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
 .pc .th{display:block;border:0;border-radius:0;padding:0;min-height:0;aspect-ratio:9/12;background:#0d2a1d;overflow:hidden;width:100%}
@@ -96,6 +107,9 @@ main{max-width:1240px;margin:0 auto;padding:20px 16px 40px;display:grid;grid-tem
 #player video{width:100%;max-height:70vh;background:#000;border-radius:10px}
 </style>
 <section id="home">
+  <div class="hhead"><h2>Reels</h2><button id="newReel" class="go">+ New reel</button></div>
+  <p class="hn">Join your traced shots into one video for Instagram Reels and TikTok (both use the same tall 9:16 video).</p>
+  <div id="rgrid"></div>
   <div class="hhead"><h2>Your videos</h2><label class="btn go">+ New video<input type="file" id="file" accept="video/*,.mov,.mp4,.m4v" hidden></label></div>
   <p class="hn" id="hnote">Projects save as you work. Close the app any time and pick up where you left off.</p>
   <div id="grid"></div>
@@ -120,6 +134,32 @@ main{max-width:1240px;margin:0 auto;padding:20px 16px 40px;display:grid;grid-tem
     <div><span><h2>Drop a swing video</h2><p>MP4 or MOV from your phone. The original video stays on this device.</p></span>
     <span class="btn go">Choose video</span></div>
   </label>
+</section>
+<section id="reel" hidden>
+  <div id="rtop"><button id="rBack">← All videos</button><input type="text" id="rName" maxlength="60" aria-label="Reel name"><span id="rSaved" class="sv"></span></div>
+  <div class="rcols">
+    <div class="rcard">
+      <h3>Your reel</h3>
+      <p class="st" style="margin:0 0 10px">Shots play in this order. Each one uses the trim and tracer from its finished video.</p>
+      <div class="trio two">
+        <span><label class="f" for="rTarget">Length</label><select id="rTarget"><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60" selected>60 seconds</option><option value="90">90 seconds</option><option value="0">No limit</option></select></span>
+        <span><label class="f">Total</label><b id="rTotal" class="big" style="font-size:22px">0.0 s</b></span>
+      </div>
+      <div id="rBar"><i></i></div>
+      <p class="st" id="rTotNote" style="margin:4px 0 10px"></p>
+      <ol id="rList"></ol>
+      <p class="st" id="rEmpty">Add shots from the list. Only finished (exported) tracer videos can go in.</p>
+      <div class="row" style="margin-top:12px"><button id="rBuild" class="go">Build reel</button></div>
+      <progress id="rPg" max="1" value="0" hidden></progress>
+      <p class="st" id="rSt" style="font-weight:500"></p>
+      <video id="rOut" controls playsinline hidden></video>
+      <div class="row"><button id="rSave" class="go" hidden>Save to device</button></div>
+    </div>
+    <div class="rcard">
+      <h3>Add shots</h3>
+      <div id="rPick"></div>
+    </div>
+  </div>
 </section>
 <div id="player" hidden><div><video id="pv" controls playsinline></video><p class="st" id="pvst" style="margin:0"></p><div class="row"><button id="pvSave" class="go">Save to device</button><button id="pvClose">Close</button></div></div></div>
 <main id="editor" hidden>
@@ -590,7 +630,7 @@ async function showHome(){
   renderHome();
 }
 let cloudDone=false;cloud.then(()=>{cloudDone=true;if(!$('home').hidden)renderHome()});
-async function renderHome(){
+async function renderHome(){if(typeof renderReels==='function')renderReels();
   const list=cloudDone?await listProjects():Object.values(lsAll()).sort((a,b)=>(b.updated||0)-(a.updated||0));
   if($('home').hidden)return;
   const g=$('grid');
@@ -684,7 +724,139 @@ for(const el of [drop,$('home')]){
   el.addEventListener('dragleave',()=>drop.classList.remove('over'));
   el.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over');newProject(e.dataTransfer.files[0])});
 }
-$('back').onclick=()=>{if(!S.exporting)showHome()};
+/* ---------- Reels: join finished tracer videos into one 9:16 video ---------- */
+const LSR='tracerReels';
+const rAll=()=>{try{return JSON.parse(localStorage.getItem(LSR)||'{}')||{}}catch(e){return {}}};
+const rPut=r=>{try{const a=rAll();a[r.id]=r;localStorage.setItem(LSR,JSON.stringify(a))}catch(e){}};
+const rDel=id=>{try{const a=rAll();delete a[id];localStorage.setItem(LSR,JSON.stringify(a))}catch(e){}};
+let R=null,RRET=null,RBUSY=false;
+const projMap=async()=>{const list=cloudDone?await listProjects():Object.values(lsAll());const m={};for(const p of list)if(p&&p.id)m[p.id]=p;return m};
+const clipLen=p=>{const s=p&&p.set;if(!s)return 0;return Math.max(0,(s.tout||0)-(s.tin||0))};
+const stale=p=>p.exp&&p.updated&&p.updated>p.exp.at+5000;
+function renderReels(){
+  const g=$('rgrid');g.innerHTML='';
+  for(const r of Object.values(rAll()).sort((a,b)=>(b.updated||0)-(a.updated||0))){
+    const a=document.createElement('article');a.className='pc';
+    const th=document.createElement('button');th.className='th';th.setAttribute('aria-label','Open '+(r.name||'reel'));
+    if(r.thumb){const im=document.createElement('img');im.src=r.thumb;im.alt='';th.append(im)}else{const sp=document.createElement('span');sp.textContent='No preview yet';th.append(sp)}
+    th.onclick=()=>openReel(r.id);
+    const m=document.createElement('div');m.className='meta';const b=document.createElement('b');b.textContent=r.name||'Reel';
+    const bd=document.createElement('span');bd.className='badge'+(r.out?' ex':'');bd.textContent=r.out?`Built · ${(r.out.dur||0).toFixed(0)} s`:`${r.clips.length} shot${r.clips.length===1?'':'s'}`;
+    const sm=document.createElement('small');sm.textContent='Edited '+fmtDate(r.updated);m.append(b,bd,sm);
+    const acts=document.createElement('div');acts.className='acts';
+    const mk=(t,f,cls)=>{const x=document.createElement('button');x.textContent=t;if(cls)x.className=cls;x.onclick=f;acts.append(x);return x};
+    mk('Edit',()=>openReel(r.id));if(r.out)mk('Watch',()=>watch({name:r.name,exp:r.out,reel:1}),'go');
+    mk('Delete',()=>{acts.hidden=true;const cf=document.createElement('div');cf.className='confirm';
+      const t=document.createElement('p');t.style.margin='0 0 8px';t.textContent='Delete this reel? Your tracer videos stay.';
+      const rw=document.createElement('div');rw.className='row';const y=document.createElement('button');y.className='go';y.textContent='Delete';
+      y.onclick=async()=>{if(r.out&&r.out.kind==='asset'&&AS){try{await AS.delete(r.out.id)}catch(e){}}await idbDel('exports',r.id);rDel(r.id);renderReels()};
+      const n=document.createElement('button');n.textContent='Cancel';n.onclick=()=>{cf.remove();acts.hidden=false};rw.append(y,n);cf.append(t,rw);a.append(cf)});
+    a.append(th,m,acts);g.append(a);
+  }
+}
+function reelSave(){if(!R)return;R.updated=Date.now();rPut(R);$('rSaved').textContent='Saved'}
+async function openReel(id){
+  R=id&&rAll()[id]?rAll()[id]:{id:'r'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),name:'Reel '+new Date().toLocaleDateString(undefined,{month:'short',day:'numeric'}),created:Date.now(),updated:Date.now(),clips:[],target:60,out:null,thumb:''};
+  if(!id)rPut(R);RRET=null;
+  $('home').hidden=true;$('editor').hidden=true;$('reel').hidden=false;scrollTo(0,0);
+  $('rName').value=R.name;$('rTarget').value=String(R.target);$('rSaved').textContent='';$('rSt').textContent='';$('rPg').hidden=true;
+  const o=$('rOut');o.hidden=true;o.removeAttribute('src');$('rSave').hidden=true;
+  if(R.out){const b=await exportBlob(R.out);if(b&&R){if(RV)URL.revokeObjectURL(RV);RV=URL.createObjectURL(b);o.src=RV;o.hidden=false;$('rSave').hidden=false;$('rSt').className='st ok';$('rSt').textContent=`Built ${fmtDate(R.out.at)}. Build again after changes to replace it.`}}
+  await reelUI();
+}
+let RV=null;
+async function reelUI(){
+  if(!R)return;const P=await projMap();R.clips=R.clips.filter(id=>P[id]);
+  const list=$('rList');list.innerHTML='';let tot=0;
+  R.clips.forEach((id,i)=>{const p=P[id],L=clipLen(p);tot+=L;
+    const li=document.createElement('li');li.className='rr';
+    const im=p.thumb?Object.assign(document.createElement('img'),{src:p.thumb,alt:''}):Object.assign(document.createElement('span'),{className:'ph'});
+    const m=document.createElement('div');m.className='rm';const b=document.createElement('b');b.textContent=`${i+1}. ${p.name||'Untitled'}`;
+    const sm=document.createElement('small');sm.textContent=`${L.toFixed(1)} s`;m.append(b,sm);
+    if(!p.exp||stale(p)){const w=document.createElement('small');w.className='warn';w.textContent=!p.exp?' · Not exported yet':' · Edited since export';sm.append(w)}
+    const bt=(t,lab,f,dis)=>{const x=document.createElement('button');x.textContent=t;x.setAttribute('aria-label',lab);x.disabled=!!dis;x.onclick=f;return x};
+    li.append(im,m,
+      bt('Trim','Trim or re-export '+(p.name||''),()=>{RRET=R.id;$('reel').hidden=true;openProject(p)}),
+      bt('▲','Move up',()=>{R.clips.splice(i-1,0,R.clips.splice(i,1)[0]);reelSave();reelUI()},i===0),
+      bt('▼','Move down',()=>{R.clips.splice(i+1,0,R.clips.splice(i,1)[0]);reelSave();reelUI()},i===R.clips.length-1),
+      bt('✕','Remove',()=>{R.clips.splice(i,1);reelSave();reelUI()}));
+    list.append(li)});
+  $('rEmpty').hidden=R.clips.length>0;
+  const T=+R.target;$('rTotal').textContent=tot.toFixed(1)+' s';
+  $('rBar').querySelector('i').style.width=(T?Math.min(100,tot/T*100):tot?100:0)+'%';$('rBar').classList.toggle('over',!!T&&tot>T+.05);
+  $('rTotNote').textContent=!R.clips.length?'':!T?'':tot>T+.05?`${(tot-T).toFixed(1)} s over. Trim a shot or take one out.`:`${(T-tot).toFixed(1)} s left.`;
+  const bad=R.clips.some(id=>!P[id].exp);$('rBuild').disabled=!R.clips.length||bad||RBUSY;
+  if(bad&&!RBUSY){$('rSt').className='st';$('rSt').textContent='Export each shot first: tap Trim on it, then export on the Finish step.'}
+  const pick=$('rPick');pick.innerHTML='';
+  const all=Object.values(P).sort((a,b)=>(b.created||0)-(a.created||0));
+  if(!all.length)pick.textContent='No tracer videos yet.';
+  for(const p of all){const x=document.createElement('button');x.className='rp';x.disabled=!p.exp;
+    x.append(p.thumb?Object.assign(document.createElement('img'),{src:p.thumb,alt:''}):Object.assign(document.createElement('span'),{className:'ph'}));
+    const sp=document.createElement('span');sp.textContent=p.name||'Untitled';const sm=document.createElement('small');
+    const n=R.clips.filter(c=>c===p.id).length;sm.textContent=!p.exp?'Export it first':`${clipLen(p).toFixed(1)} s${n?` · in reel${n>1?' ×'+n:''}`:' · tap to add'}`;sp.append(sm);x.append(sp);
+    x.onclick=()=>{R.clips.push(p.id);reelSave();reelUI()};pick.append(x)}
+}
+$('newReel').onclick=()=>openReel(null);
+$('rBack').onclick=()=>{if(RBUSY)return;$('reel').hidden=true;R=null;showHome()};
+$('rName').oninput=()=>{R.name=$('rName').value.trim()||'Reel';reelSave()};
+$('rTarget').onchange=()=>{R.target=+$('rTarget').value;reelSave();reelUI()};
+// look inside a video file: size, frame rate, codecs, whether it has sound, length
+async function probe(path){
+  const t=(await ffRun(['-hide_banner','-i',path])).join('\n');
+  const v=(t.match(/Video: ([^\n]+)/)||[])[1]||'',a=(t.match(/Audio: ([^\n]+)/)||[])[1]||'',d=t.match(/Duration: (\d+):(\d+):([\d.]+)/);
+  const wh=v.match(/(\d{2,5})x(\d{2,5})/),fps=(v.match(/([\d.]+) fps/)||[])[1];
+  return {vc:(v.match(/^(\w+)/)||[])[1]||'',w:wh?+wh[1]:0,h:wh?+wh[2]:0,fps:fps?+fps:0,ac:(a.match(/^(\w+)/)||[])[1]||'',ar:(a.match(/(\d+) Hz/)||[])[1]||'',dur:d?+d[1]*3600+ +d[2]*60+ +d[3]:0,pix:(v.match(/yuv\w+/)||[])[0]||''};
+}
+$('rBuild').onclick=async()=>{
+  if(!R||RBUSY)return;const st=$('rSt'),pg=$('rPg');RBUSY=true;$('rBuild').disabled=true;$('rSave').hidden=true;st.className='st';pg.hidden=false;pg.value=0;
+  const files=[];
+  try{
+    const P=await projMap();const clips=R.clips.map(id=>P[id]);
+    await loadFF(m=>st.textContent=m,v=>pg.value=v);
+    const info=[];
+    for(let i=0;i<clips.length;i++){st.textContent=`Gathering shot ${i+1} of ${clips.length}…`;pg.value=i/clips.length*.1;
+      const b=await exportBlob(clips[i].exp);if(!b)throw new Error(`couldn’t load “${clips[i].name}”. Open it and export again`);
+      const f=`/r${i}.${clips[i].exp.ext||'mp4'}`;await FF.writeFile(f,new Uint8Array(await b.arrayBuffer()));files.push(f);info.push(await probe(f))}
+    const tot=info.reduce((s,q)=>s+q.dur,0)||1;
+    const same=info.every(q=>q.vc==='h264'&&q.ac==='aac'&&q.w===info[0].w&&q.h===info[0].h&&q.pix===info[0].pix&&q.ar===info[0].ar)&&files.every(f=>f.endsWith('.mp4'))&&!window.__reelForceEncode;
+    let out=null;
+    if(same){st.textContent='Joining your shots…';
+      await FF.writeFile('/list.txt',files.map(f=>`file '${f}'`).join('\n'));
+      await ffRun(['-hide_banner','-f','concat','-safe','0','-i','/list.txt','-c','copy','-movflags','+faststart','-y','/reel.mp4']);
+      try{out=await FF.readFile('/reel.mp4')}catch(e){out=null}
+      if(out){const q=await probe('/reel.mp4');if(Math.abs(q.dur-tot)>.6)out=null}
+    }
+    if(!out){// shots differ (size, format or sound): convert them all to 1080x1920, 30 fps
+      const args=['-hide_banner'],fc=[];let k=0;
+      files.forEach((f,i)=>{args.push('-i',f)});
+      const sil=[];info.forEach((q,i)=>{if(!q.ac){args.push('-f','lavfi','-t',q.dur.toFixed(3),'-i','anullsrc=r=48000:cl=stereo');sil[i]=files.length+(k++)}});
+      info.forEach((q,i)=>{fc.push(`[${i}:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v${i}]`);
+        fc.push(`[${q.ac?i:sil[i]}:a]aresample=48000,aformat=channel_layouts=stereo[a${i}]`)});
+      fc.push(info.map((q,i)=>`[v${i}][a${i}]`).join('')+`concat=n=${info.length}:v=1:a=1[v][a]`);
+      args.push('-filter_complex',fc.join(';'),'-map','[v]','-map','[a]','-c:v','libx264','-preset','ultrafast','-crf','21','-c:a','aac','-b:a','160k','-movflags','+faststart','-y','/reel.mp4');
+      st.textContent='Building your reel. Shots are different sizes, so this takes a little while…';
+      await ffRun(args,m=>{const t=m.match(/time=(\d+):(\d+):([\d.]+)/);if(t){const s=+t[1]*3600+ +t[2]*60+ +t[3];pg.value=.1+.88*clamp(s/tot,0,1);st.textContent=`Building your reel: ${Math.round(clamp(s/tot,0,1)*100)}%`}});
+      out=await FF.readFile('/reel.mp4');
+    }
+    try{await FF.deleteFile('/reel.mp4')}catch(e){}
+    const blob=new Blob([out],{type:'video/mp4'}),dur=(await probe0(blob))||tot;
+    st.textContent='Saving your reel…';pg.value=.99;
+    let exp=null;const old=R.out;
+    if(AS&&blob.size<=32*1048576){try{const r=await AS.upload(blob,{type:'video/mp4'});exp={kind:'asset',id:r.id,ext:'mp4',size:blob.size,at:Date.now()}}catch(e){}}
+    if(!exp&&await idbPut('exports',R.id,blob))exp={kind:'idb',id:R.id,ext:'mp4',size:blob.size,at:Date.now()};
+    if(exp){exp.dur=dur;if(old&&old.kind==='asset'&&exp.kind==='asset'&&old.id!==exp.id&&AS)AS.delete(old.id).catch(()=>{});R.out=exp}
+    const first=P[R.clips[0]];R.thumb=first&&first.thumb||'';reelSave();
+    if(RV)URL.revokeObjectURL(RV);RV=URL.createObjectURL(blob);const o=$('rOut');o.src=RV;o.hidden=false;$('rSave').hidden=false;pg.value=1;
+    st.className='st ok';st.textContent=`Done: ${dur.toFixed(1)} s, ${(blob.size/1048576).toFixed(1)} MB MP4.${exp?' Saved with your reels.':''} Check it, then save it to your device and post it.`;
+  }catch(e){st.className='st';st.textContent='Couldn’t build the reel: '+(e&&e.message?e.message:'unknown error')+'.'}
+  finally{for(const f of files){try{await FF.deleteFile(f)}catch(e){}}try{await FF.deleteFile('/list.txt')}catch(e){}RBUSY=false;pg.hidden=true;if(R)reelUI()}
+};
+const probe0=b=>new Promise(res=>{const v=document.createElement('video');v.preload='metadata';v.onloadedmetadata=()=>{res(isFinite(v.duration)?v.duration:0);URL.revokeObjectURL(v.src)};v.onerror=()=>res(0);v.src=URL.createObjectURL(b)});
+$('rSave').onclick=async()=>{const st=$('rSt'),dl=await getDL();if(!dl){st.textContent='Saving isn’t available in this view. Open the app on claude.ai.';return}
+  const b=R&&R.out?await exportBlob(R.out):null;if(!b){st.textContent='Build the reel first.';return}
+  try{await dl.save({filename:`${cleanName(R.name)}.mp4`,data:b});st.textContent='Saved.'}catch(e){st.textContent=e&&e.code==='declined'?'Save cancelled.':'Couldn’t save here.'}};
+
+$('back').onclick=()=>{if(S.exporting)return;if(RRET){const id=RRET;RRET=null;(async()=>{if(S.pid){vid.pause();await autosave(true)}$('editor').hidden=true;S.pid=null;S.mode=null;if(S.url){URL.revokeObjectURL(S.url);S.url=null;vid.removeAttribute('src');vid.load()}openReel(id)})();return}showHome()};
 $('pname').oninput=()=>{S.name=$('pname').value.trim()||'Untitled'};
 /* watch saved exports */
 let PV=null;
@@ -700,7 +872,7 @@ async function watch(p){
   else{const b=await idbGet('exports',p.exp.id);if(b){if(PV)URL.revokeObjectURL(PV);PV=URL.createObjectURL(b);$('pv').src=PV;$('pvst').textContent=''}else $('pvst').textContent='This export was saved on a different device.'}
   $('pvSave').onclick=async()=>{const st=$('pvst'),dl=await getDL();if(!dl){st.textContent='Saving isn’t available in this view. Open the app on claude.ai.';return}
     st.textContent='Preparing…';const b=await exportBlob(p.exp);if(!b){st.textContent='Couldn’t load the video file.';return}
-    try{await dl.save({filename:`${cleanName(p.name)} tracer.${p.exp.ext||'mp4'}`,data:b});st.textContent='Saved.'}catch(e){st.textContent=e&&e.code==='declined'?'Save cancelled.':'Couldn’t save here.'}};
+    try{await dl.save({filename:p.reel?`${cleanName(p.name)}.mp4`:`${cleanName(p.name)} tracer.${p.exp.ext||'mp4'}`,data:b});st.textContent='Saved.'}catch(e){st.textContent=e&&e.code==='declined'?'Save cancelled.':'Couldn’t save here.'}};
 }
 $('pvClose').onclick=()=>{$('player').hidden=true;$('pv').pause();$('pv').removeAttribute('src');$('pv').load()};
 function showSavedExport(exp){
