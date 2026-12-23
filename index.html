@@ -381,7 +381,7 @@ details.wmap summary{font-weight:600;cursor:pointer;min-height:32px;display:flex
 const $=id=>document.getElementById(id);
 const vid=$('vid'),ov=$('ov'),box=$('box'),scrub=$('scrub');
 const COLORS=['#ff3b30','#ffd60a','#ffffff','#32d7ff','#ff2d95','#34c759'];
-const S={url:null,name:'clip',impact:null,ball:null,apex:null,land:null,trail:[],hang:4.5,color:'#ff3b30',width:1.7,fade:1,tail:.2,height:.7,follow:true,style:'solid',card:{show:false,course:'lake-spanaway',hole:1,score:null,when:'end',pos:'tl'},label:'',dir:0,bend:0,map:{show:false,shape:'straight',userShape:false,img:null,tee:null,green:null,land:null,carry:null,yds:null,par:null},mode:null,drag:null,exporting:false,scrubbing:false,out:null};
+const S={url:null,name:'clip',impact:null,ball:null,apex:null,land:null,trail:[],hang:4.5,color:'#ff3b30',width:1.7,fade:1,tail:.2,height:.7,follow:true,style:'solid',card:{show:false,course:'home-blue',hole:1,score:null,when:'end',pos:'tl'},label:'',dir:0,bend:0,map:{show:false,shape:'straight',userShape:false,img:null,tee:null,green:null,land:null,carry:null,yds:null,par:null},mode:null,drag:null,exporting:false,scrubbing:false,out:null};
 try{const p=JSON.parse(localStorage.getItem('tracerPrefs2')||'{}');for(const k of ['hang','color','width','label','fade','height','follow','style','card','tail'])if(p[k]!=null)S[k]=p[k]}catch(e){}
 const savePrefs=()=>{try{localStorage.setItem('tracerPrefs2',JSON.stringify({hang:S.hang,color:S.color,width:S.width,label:S.label,fade:S.fade,height:S.height,follow:S.follow,style:S.style,card:S.card,tail:S.tail}))}catch(e){}};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -682,8 +682,11 @@ async function newProject(f){
   // carry the scorecard on to the next shot until the hole is finished (a score entered); otherwise start clean
   {const prev=Object.values(lsAll()).filter(p=>p&&p.id!==S.pid&&p.set&&p.set.card).sort((a,b)=>(b.created||0)-(a.created||0))[0],pc=prev&&prev.set.card;
    if(pc&&pc.show&&pc.score==null){Object.assign(S.card,{course:pc.course,hole:pc.hole,player:pc.player||'',toPar:pc.toPar||'',pos:pc.pos||S.card.pos,when:pc.when||S.card.when,shot:Math.min(15,(pc.shot||1)+1),score:null,show:true});S.carried=true}
-   else{S.card.score=null;S.card.show=false;S.card.shot=1;S.carried=false}}
-  S.label='';S.map={show:false,shape:'straight',img:null,tee:null,green:null,land:null,carry:null,yds:null,par:null};if(typeof mapLoad==='function')mapLoad();lastJ='';
+   else{S.card.score=null;S.card.show=false;S.card.shot=1;S.carried=false;
+     // same course as your last clip; once that hole is finished, move on to the next one
+     if(pc&&pc.course){S.card.course=pc.course;S.card.player=pc.player||'';S.card.hole=pc.score!=null?((pc.hole||1)%18)+1:(pc.hole||1)}}
+   S._carryMap=!!(pc&&pc.show&&pc.score==null)&&prev.set.map?{show:!!prev.set.map.show,pin:prev.set.map.pin||'mid',pos:prev.set.map.pos}:null}
+  S.label='';S.map={show:false,shape:'straight',img:null,tee:null,green:null,land:null,carry:null,yds:null,par:null,...(S._carryMap||{})};S._carryMap=null;if(typeof mapLoad==='function')mapLoad();lastJ='';
   showEditor();resetExportUI();syncControls();setVideo(f);
   $('saved').textContent='Saving…';
   try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
