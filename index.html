@@ -1308,8 +1308,8 @@ async function detect(){
       fr=await new Promise(res=>{const out=[];let done=false;
         const fin=()=>{if(done)return;done=true;a.pause();res(out)};
         const cb=(now,md)=>{if(done)return;const t=md.mediaTime;
-          if(t>=t0-.004){const L=toL();if(!out.length||!same(L,out[out.length-1].L))out.push({t,L})}
-          if(t>=end||out.length>=70)fin();else a.requestVideoFrameCallback(cb)};
+          if(t>=t0-.004&&(!out.length||t-out[out.length-1].t>.004)){out.push({t,L:toL()})}
+          if(t>=end||out.length>=90)fin();else a.requestVideoFrameCallback(cb)};
         a.requestVideoFrameCallback(cb);a.addEventListener('ended',fin,{once:true});
         a.play().catch(fin);setTimeout(fin,30000)});
     }
@@ -1317,6 +1317,13 @@ async function detect(){
       fr=[];let lastL=null;
       for(let tq=t0;fr.length<60&&tq<=end;tq+=STEP){await seek(tq);const L=toL();if(lastL&&same(L,lastL))continue;fr.push({t:tq,L});lastL=L}
     }
+    // the slow-motion pass can skip frames on a busy phone: go back and grab any that were missed after impact
+    {const ident=(L,P)=>{let d=0,n=0;for(let i=0;i<L.length;i+=61){d+=Math.abs(L[i]-P[i]);n++}return d/n<.05};
+     fr.sort((p,q)=>p.t-q.t);const add=[];
+     for(let i=0;i+1<fr.length&&fr.length+add.length<90;i++){const A=fr[i],B=fr[i+1];
+       if(B.t-A.t<.045||A.t<S.impact-.08)continue;let prev=A.L;
+       for(let tq=A.t+1/60;tq<B.t-.006&&fr.length+add.length<90;tq+=1/60){await seek(tq+.002);const L=toL();if(ident(L,prev)||ident(L,B.L))continue;add.push({t:tq,L});prev=L}}
+     if(add.length){fr=fr.concat(add).sort((p,q)=>p.t-q.t)}}
     a.removeAttribute('src');a.load();
     st.textContent='Tracking the ball…';
     const lum=(L,i)=>L[i]&254,white=(L,i)=>L[i]&1;
@@ -1340,41 +1347,49 @@ async function detect(){
        if(Math.abs(fr[k].t-S.impact)<.4){const landT=S.land?S.impact+S.hang:null;S.impact=fr[k].t;kI=k;if(landT!=null)S.hang=Math.max(.5,landT-S.impact)}break}}}
     // 3. everything small that moved in each frame after impact, kept only if it could be a ball
     const sx=bx,sy=by,th=12,maxA=150*f*f,m=new Uint8Array(W*H),stack=new Int32Array(W*H);
-    const side=S.land?Math.sign(S.land.x-S.ball.x):0,y1=Math.max(2,Math.min(H-1,Math.floor(sy-8*f))),KN=Math.min(fr.length-1,kI+42);
+    const side=S.land?Math.sign(S.land.x-S.ball.x):0,y1=Math.max(2,Math.min(H-1,Math.floor(sy-8*f))),KN=Math.min(fr.length-1,kI+85);
     const topN=Math.max(4,Math.floor(.12*H))*W,skyArr=[];for(let i=0;i<topN;i+=7)skyArr.push(lum(fr[kI].L,i));skyArr.sort((x,y)=>x-y);
     const SKY=.88*(skyArr[Math.floor(skyArr.length*.75)]||200);
     const CS=[];
     for(let k=kI+1;k<KN;k++){
       const A=fr[k-1].L,B=fr[k].L,Cn=fr[k+1].L,cs=[],N=y1*W;
       for(const pol of [1,-1]){
-        for(let i=0;i<N;i++){const d1=lum(B,i)-lum(A,i),d2=lum(B,i)-lum(Cn,i);m[i]=pol>0?(d1>th&&d2>th?1:0):(d1<-th&&d2<-th?1:0)}
+        for(let i=0;i<N;i++){const d1=lum(B,i)-lum(A,i),d2=lum(B,i)-lum(Cn,i),tt=lum(A,i)>=SKY?7:th;m[i]=pol>0?(d1>tt&&d2>tt?1:0):(d1<-tt&&d2<-tt?1:0)}
         for(let i0=0;i0<N;i0++){if(!m[i0])continue;let sp=0,n=0,cx=0,cy=0,x0=1e9,x1=-1,yA=1e9,yB=-1;stack[sp++]=i0;m[i0]=0;
           while(sp){const j=stack[--sp],jx=j%W,jy=(j-jx)/W;n++;cx+=jx;cy+=jy;if(jx<x0)x0=jx;if(jx>x1)x1=jx;if(jy<yA)yA=jy;if(jy>yB)yB=jy;
             if(jx<W-1&&m[j+1]){m[j+1]=0;stack[sp++]=j+1}if(jx>0&&m[j-1]){m[j-1]=0;stack[sp++]=j-1}
             if(j+W<N&&m[j+W]){m[j+W]=0;stack[sp++]=j+W}if(j>=W&&m[j-W]){m[j-W]=0;stack[sp++]=j-W}}
           if(n<2||n>maxA)continue;
           const bw=x1-x0+1,bh=yB-yA+1,x=cx/n,y=cy/n,xi=Math.round(x),yi=Math.round(y);
-          if(pol>0&&(n<10||Math.min(bw,bh)<3||Math.max(bw,bh)>3*Math.min(bw,bh)+2))continue;
+          const tiny=n<=30*f*f&&Math.max(bw,bh)<=5*f+3;
+          if(pol>0&&!tiny&&(n<10||Math.min(bw,bh)<3||Math.max(bw,bh)>3*Math.min(bw,bh)+2))continue;
           const ring=[];for(let yy=Math.max(0,yi-12);yy<=Math.min(H-1,yi+12);yy+=3)for(let xx=Math.max(0,xi-12);xx<=Math.min(W-1,xi+12);xx+=3)ring.push(lum(B,yy*W+xx));ring.sort((p,q)=>p-q);const bg=ring[ring.length>>1]||0;
           let vmax=0,wh=0,nn=0;for(let yy=Math.max(0,yi-3);yy<=Math.min(H-1,yi+3);yy++)for(let xx=Math.max(0,xi-3);xx<=Math.min(W-1,xi+3);xx++){const q=yy*W+xx;vmax=Math.max(vmax,lum(B,q));wh+=white(B,q);nn++}
           // a white dot brighter than grass/trees/body, or a dark dot against bright sky
-          const ok=pol>0?(vmax>=200&&wh/nn>.5&&vmax-bg>40&&bg<SKY):(bg>=SKY);
-          if(ok)cs.push({x,y,pol,bg})}
+          const strong=pol>0?(n>=10&&Math.min(bw,bh)>=3&&vmax>=200&&wh/nn>.5&&vmax-bg>40&&bg<SKY):(bg>=SKY&&n>=2);
+          // a faint speck against the sky: too weak to start a track, but fine for following one
+          const faint=!strong&&tiny&&bg>=SKY;
+          if(strong||faint)cs.push({x,y,pol,bg,faint})}
       }
       CS[k]=cs;
     }
     // 4. follow each plausible first sighting; a ball flying away slows down on screen and holds its line
     let best=null,bestSc=-1e18;
     for(let k0=kI+1;k0<=kI+4&&k0<KN;k0++)for(const c0 of CS[k0]||[]){
-      const kk=k0-kI,up=sy-c0.y,dx=c0.x-sx,dist=Math.hypot(dx,up);
+      if(c0.faint)continue;const kk=k0-kI,up=sy-c0.y,dx=c0.x-sx,dist=Math.hypot(dx,up);
       if(up<10*f||dist>.4*H*kk+20*f)continue;
       if(c0.pol<0&&c0.bg<SKY)continue;
       const sameSide=side&&Math.sign(dx)===side;if(Math.abs(dx)>(sameSide?1.2:.6)*up+8*f)continue;
       const pts=[{k:k0,x:c0.x,y:c0.y,pol:c0.pol}],dir={x:dx/dist,y:-up/dist},sp0=dist/kk;let v=null,last=pts[0];
       for(let k=k0+1;k<KN;k++){
-        const gap=k-last.k;if(gap>4)break;
+        const gap=k-last.k;if(gap>4&&(pts.length<6||fr[k].t-fr[last.k].t>.36))break;// a solid track can bridge a short gap (ball crossing a bright cloud)
         let px,py,tol;if(!v){px=last.x+dir.x*sp0*gap;py=last.y+dir.y*sp0*gap;tol=Math.max(15*f,sp0*gap*.7)}else{px=last.x+v.x*gap;py=last.y+v.y*gap;tol=Math.max(10*f,Math.hypot(v.x,v.y)*gap*.5)}
-        let bc=null,bd=1e9;for(const q of CS[k]||[]){if(q.y>last.y+1)continue;const dd=Math.hypot(q.x-px,q.y-py);if(dd<tol&&dd<bd){bd=dd;bc=q}}
+        let bc=null,bd=1e9;
+        if(v&&gap>=2){// after missed frames: the ball keeps its line but slows on screen, so accept anything along the line up to the predicted distance
+          const sp=Math.hypot(v.x,v.y)||1,ux=v.x/sp,uy=v.y/sp,trav=sp*gap;
+          for(const q of CS[k]||[]){if(q.y>last.y+1)continue;const rx=q.x-last.x,ry=q.y-last.y,al=rx*ux+ry*uy,pe=Math.abs(rx*uy-ry*ux);
+            if(al<.3*trav||al>1.1*trav||pe>Math.max(8*f,.22*trav)*(q.faint?.7:1))continue;const dd=pe+.3*Math.abs(al-.7*trav);if(dd<bd){bd=dd;bc=q}}
+        }else for(const q of CS[k]||[]){if(q.y>last.y+1)continue;const dd=Math.hypot(q.x-px,q.y-py)*(q.faint?1.6:1);if(dd<tol&&dd<bd){bd=dd;bc=q}}
         if(!bc)continue;
         const nv={x:(bc.x-last.x)/gap,y:(bc.y-last.y)/gap},rv=v||dir;
         let da=Math.atan2(nv.y,nv.x)-Math.atan2(rv.y,rv.x);da=Math.abs((da+3*Math.PI)%(2*Math.PI)-Math.PI);if(da>(v?.6:.35))continue;
@@ -1388,7 +1403,7 @@ async function detect(){
     }
     // ball hidden behind the golfer straight away: keep one clear white sighting just after impact
     if(!best){let cand=null;for(let k0=kI+1;k0<=kI+2&&k0<KN;k0++){for(const c0 of CS[k0]||[]){const up=sy-c0.y,dx=c0.x-sx,dist=Math.hypot(dx,up);
-      if(c0.pol<0||up<15*f||dist<30*f||dist>.45*H*(k0-kI))continue;if(side&&Math.sign(dx)===-side&&Math.abs(dx)>.3*up)continue;
+      if(c0.pol<0||c0.faint||up<15*f||dist<30*f||dist>.45*H*(k0-kI))continue;if(side&&Math.sign(dx)===-side&&Math.abs(dx)>.3*up)continue;
       if(!cand||dist>cand.d)cand={d:dist,k:k0,x:c0.x,y:c0.y}}if(cand)break}
       if(cand)best=[{k:cand.k,x:cand.x,y:cand.y}]}
     const pts=(best||[]).map(p=>({t:fr[p.k].t,x:(p.x/k2+X0)/VW,y:p.y/k2/VH}));
