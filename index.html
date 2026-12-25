@@ -325,6 +325,10 @@ details.wmap summary{font-weight:600;cursor:pointer;min-height:32px;display:flex
     <h3>Hole map</h3>
     <label class="f chk"><input type="checkbox" id="mShow"> Show the hole map on the video</label>
     <p class="st" style="margin-top:4px;font-weight:500">A small map in the corner. The shot draws on it as the ball flies, then shows how far it went and what's left to the middle of the green, or to a front or back pin.</p>
+    <span class="trio two" id="mCrsRow" style="grid-template-columns:minmax(0,1fr) 84px">
+      <span><label class="f" for="mCourse">Course</label><select id="mCourse"></select></span>
+      <span><label class="f" for="mHole">Hole</label><select id="mHole"></select></span>
+    </span>
     <span class="trio two">
       <span><label class="f" for="mShape">Hole layout</label><select id="mShape"><option value="osm" id="mOsmOpt">Real hole (map data)</option><option value="straight">Straight</option><option value="left">Dogleg left</option><option value="right">Dogleg right</option><option value="pic">My picture</option></select></span>
       <span><label class="f" for="mPar">Par</label><input type="number" id="mPar" min="3" max="6" inputmode="numeric"></span>
@@ -1470,7 +1474,7 @@ function courseList(){
   courseSel.innerHTML='';
   for(const c of all){const o=document.createElement('option');o.value=c.id;o.textContent=c.name+(c.tee?` (${c.tee})`:'');courseSel.append(o)}
   const o=document.createElement('option');o.value='__new';o.textContent='+ New course';courseSel.append(o);
-  if(!getCourse(C.course))C.course=all[0].id;courseSel.value=C.course;
+  if(!getCourse(C.course))C.course=all[0].id;courseSel.value=C.course;if(typeof mirrorCourse==='function')mirrorCourse();
 }
 function cardUI(){
   const co=getCourse(C.course),i=C.hole-1;
@@ -1478,8 +1482,9 @@ function cardUI(){
   $('par').value=co&&co.par[i]||'';$('yds').value=co&&co.yds[i]||'';
   const custom=!BUILT.some(b=>b.id===C.course);$('cName').hidden=!custom;if(custom)$('cName').value=co.name;
   $('cardNote').textContent=!C.show?'':C.score!=null?'Hole finished: the banner fades out at the end of this clip, and your next video starts fresh.':(C.shot||1)>1?`Shot ${C.shot}: the banner stays solid the whole clip.${S.carried?' Carried on from your last video.':''} Enter your score on the last shot of the hole.`:'Shot 1: the banner fades in, then stays on into your next video. Enter your score on the last shot of the hole.';$('plyr').value=C.player||'';$('toPar').value=C.toPar||'';$('shVal').textContent=C.shot||1;
-  $('sVal').textContent=C.score??'–';$('sTerm').textContent=term(C.score,co&&co.par[i]);
+  $('sVal').textContent=C.score??'–';$('sTerm').textContent=term(C.score,co&&co.par[i]);mirrorCourse();
 }
+function mirrorCourse(){const mc=$('mCourse'),mh=$('mHole');if(!mc)return;mc.innerHTML=courseSel.innerHTML;mc.value=courseSel.value;mh.innerHTML=holeSel.innerHTML;mh.value=holeSel.value}
 const cardSave=()=>{if(typeof mapUI==='function')setTimeout(mapUI,0);cardUI();savePrefs()};
 courseSel.onchange=()=>{
   if(courseSel.value==='__new'){const id='c'+Date.now();SAVED[id]={id,name:'New course',tee:'',par:Array(18).fill(4),yds:Array(18).fill(null)};saveCourses();C.course=id;courseList();cardSave();$('cName').focus();$('cName').select();return}
@@ -1487,6 +1492,8 @@ courseSel.onchange=()=>{
 $('cName').oninput=()=>{const co=editCourse(C.course);co.name=$('cName').value||'Course';saveCourses();const o=courseSel.selectedOptions[0];if(o)o.textContent=co.name;savePrefs()};
 $('cShow').onchange=()=>{C.show=$('cShow').checked;cardSave()};
 holeSel.onchange=()=>{C.hole=+holeSel.value;C.score=null;C.shot=1;cardSave()};
+$('mCourse').onchange=()=>{courseSel.value=$('mCourse').value;courseSel.onchange();if(C.course!==$('mCourse').value)mirrorCourse()};
+$('mHole').onchange=()=>{holeSel.value=$('mHole').value;holeSel.onchange()};
 $('par').onchange=()=>{const v=parseInt($('par').value);if(v>=3&&v<=6){editCourse(C.course).par[C.hole-1]=v;saveCourses()}cardSave()};
 $('yds').onchange=()=>{const v=parseInt($('yds').value);editCourse(C.course).yds[C.hole-1]=v>0?v:null;saveCourses();cardSave()};
 $('sMinus').onclick=()=>{const p=getCourse(C.course).par[C.hole-1]||4;C.score=C.score==null?p:Math.max(1,C.score-1);cardSave()};
@@ -1965,7 +1972,7 @@ function buildWizard(){
   st[2].append(R.s1);
   // 3 Landing, with the hole map as a way to place it
   const det=document.createElement('details');det.className='wmap';det.innerHTML='<summary>Use the hole map to place it</summary>';
-  det.append(para('Pick the hole on the scorecard in Extras for the real layout. Set where it landed here, or type the yards.'),R.mapTrio1,R.mPicRow,R.mOsmNote,R.mapTrio2,R.mEdLab,R.mEd,R.mInfo,R.mTeeRow,R.mLinkLab,R.mLinkRow);
+  det.append(para('Pick the course and hole, then set where it landed on the map, or type the yards. Courses with real hole outlines show the actual hole.'),$('mCrsRow'),R.mapTrio1,R.mPicRow,R.mOsmNote,R.mapTrio2,R.mEdLab,R.mEd,R.mInfo,R.mTeeRow,R.mLinkLab,R.mLinkRow);
   st[3].append(R.landIntro,R.landRow,R.s2l,R.landTrow,det);
   // 4 Ball flight
   st[4].append(para('The AI goes frame by frame to find the ball, then builds the line from where it flew. If it misses, tap the ball yourself in a few frames.'),R.detRow,R.s2st,R.folLab);
