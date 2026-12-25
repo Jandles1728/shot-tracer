@@ -361,8 +361,8 @@ details.wmap summary{font-weight:600;cursor:pointer;min-height:32px;display:flex
   </section>
   <section id="s4" class="off">
     <h3>Export</h3>
-    <p>Export starts 3 s before impact and ends 2.5 s after the ball lands. To change that, scrub the video and tap Start here or End here. It records in real time, so keep this tab open.</p>
-    <label class="f">Clip to export <span id="trimV"></span></label>
+    <p>It exports the part you set on the Trim step: <b id="trimV2"></b>. It records in real time, so keep this tab open.</p>
+    <label class="f" id="trimLab">Part to export <span id="trimV"></span></label>
     <div class="row" style="margin-bottom:10px"><button id="setIn">Start here</button><button id="setOut">End here</button><button id="trimAll">Whole video</button></div>
     <div class="row"><button id="exp" class="go">Export video</button><button id="new">All videos</button></div>
     <progress id="pg" value="0" max="1" hidden></progress>
@@ -557,7 +557,7 @@ async function trimClip(){
     const file=new File([data],cleanName(S.vname||'clip')+'.mp4',{type:'video/mp4'});
     if(S.impact!=null){S.impact-=K;S.trail=S.trail.map(q=>({...q,t:q.t-K}));S.tin=Math.max(0,(S.tin||0)-K);S.tout=Math.max(S.tin+.5,(S.tout||0)-K);applyFit()}
     if(S.vc&&S.vc.id&&AS){AS.delete(S.vc.id).catch(()=>{});S.vc=null}
-    S.trimmed={from:K,to:b};S.cutA=S.cutB=null;S.vsize=file.size;
+    S.trimmed={from:K,to:b};S.cutA=S.cutB=null;S.vsize=file.size;S.tin=Math.max(0,a-K);S.tout=b-K;S.trimSet=a-K>.05;
     setVideo(file);vid.addEventListener('loadedmetadata',()=>{vid.currentTime=clamp(a-K,0,vid.duration)},{once:true});
     pg.value=1;st(`Trimmed to ${(b-K).toFixed(1)} s. Now mark the impact.`);
     await idbPut('videos',S.pid,file);await autosave(true);
@@ -1212,9 +1212,9 @@ function landFromFrame(){
   const d=vid.currentTime-S.impact;
   if(S.impact!=null&&d>=.5&&d<=15){S.hang=Math.round(d*100)/100;S.landTimed=true;
     if(typeof hang!=='undefined'){hang.max=Math.max(12,Math.ceil(S.hang));hang.value=S.hang;$('hangV').textContent=S.hang.toFixed(2)+' s'}
-    if(!S.trimSet)S.tout=Math.min(vid.duration||1e9,S.impact+S.hang+2.5)}
+    if(!S.trimSet){S.tin=0;S.tout=vid.duration||S.tout}}
 }
-function defaultTrim(){if(!S.trimSet){S.tin=Math.max(0,S.impact-3);S.tout=Math.min(vid.duration||1e9,S.impact+S.hang+2.5)}}
+function defaultTrim(){if(!S.trimSet){S.tin=0;S.tout=vid.duration||S.tout}}
 const P=new Map();let G=null;
 // you moved Lands yourself, so the hole map stops placing it (otherwise it snaps back next time the video opens)
 function handLand(){}// with the map placing the landing, moving Lands by hand only changes its height (see setLandY)
@@ -1529,7 +1529,7 @@ function ui(){
   $('landTrow').hidden=!S.land;$('detRow').hidden=!S.land;$('editRow').hidden=!S.land;$('editHelp').hidden=!S.land;
   $('resetShape').hidden=!(S.ctrl||S.dir||S.bend);
   $('traceBtn').textContent=S.mode==='trace'?'Done':'Tap ball positions';$('extendBtn').hidden=S.mode==='trace'||!pastLand();$('landBack').hidden=!S.landBack;$('traceUndo').hidden=!S.trail.some(q=>q.m);
-  $('trimV').textContent=done?`${fmt(S.tin)} to ${fmt(S.tout)} · ${(S.tout-S.tin).toFixed(1)} s`:'';
+  {const tv=dur?`${fmt(S.tin)} to ${fmt(Math.min(S.tout||dur,dur))} · ${(Math.min(S.tout||dur,dur)-S.tin).toFixed(1)} s`:'';$('trimV').textContent=tv;$('trimV2').textContent=tv||'the whole video'}
   if(typeof wUI==='function')wUI();
   const h=$('hint');h.hidden=!S.mode;h.textContent=S.mode==='mapcal'?'Tap the green or the flag · pinch to zoom':S.mode==='impact'?'Scrub to impact, then tap the ball':S.mode==='trace'?'Tap the ball · it steps ahead 3 frames each tap':'Scrub to the frame it lands, then tap the spot · pinch to zoom';
 }
@@ -1554,7 +1554,7 @@ $('exp').onclick=async()=>{
     const sc=Math.min(1,1920/Math.max(ev.videoWidth,ev.videoHeight));
     const W=Math.round(ev.videoWidth*sc/2)*2,H=Math.round(ev.videoHeight*sc/2)*2;
     const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
-    const T0=S.tin,T1=Math.min(S.tout,ev.duration),span=Math.max(.1,T1-T0);
+    const T0=S.tin||0,T1=Math.min(S.tout||ev.duration,ev.duration),span=Math.max(.1,T1-T0);
     await new Promise(r=>{ev.addEventListener('seeked',r,{once:true});ev.currentTime=T0});
     let thumbT=S.impact!=null?S.impact+S.hang+.15:T0+(T1-T0)/2,newThumb='';
     const marks=[];let r0=0;
@@ -1967,7 +1967,7 @@ function buildWizard(){
   const st=[null];for(let n=1;n<=7;n++)st.push(mk(n));
   const pr=document.createElement('div');pr.id='wprog';pr.innerHTML='<i></i>'.repeat(7);
   // 1 Trim
-  st[1].append(para('','wTrimNote'),R.s0);
+  st[1].append(para('','wTrimNote'),R.s0,$('trimLab'),$('setIn').parentElement,para('This is the part that gets exported, start to finish. Scrub and tap Start here or End here, or Whole video. Any length works, 20 or 30 seconds included.'));
   // 2 Impact
   st[2].append(R.s1);
   // 3 Landing, with the hole map as a way to place it
@@ -2015,7 +2015,7 @@ function wUI(){
   document.querySelectorAll('#wprog i').forEach((b,i)=>b.classList.toggle('on',i<W.step));
   $('wBack').disabled=W.step===1||S.exporting;$('wNext').hidden=W.step===7;$('wNext').disabled=S.exporting;
   $('wLab').textContent=`Step ${W.step} of 7 · ${WST[W.step]}`;
-  const tn=$('wTrimNote');if(tn)tn.textContent=$('s0').hidden?(S.trimmed||S.vc?'This clip is already cut down. Tap Next.':'This clip is short enough to work with. Tap Next.'):'';
+  const tn=$('wTrimNote');if(tn)tn.textContent=$('s0').hidden?(S.trimmed||S.vc?'This clip is already cut down. Set the part to export below, then tap Next.':'Set the part to export below, then tap Next.'):'';
 }
 buildWizard();
 $('save').onclick=async()=>{
