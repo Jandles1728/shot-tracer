@@ -1317,13 +1317,18 @@ async function detect(){
       fr=[];let lastL=null;
       for(let tq=t0;fr.length<60&&tq<=end;tq+=STEP){await seek(tq);const L=toL();if(lastL&&same(L,lastL))continue;fr.push({t:tq,L});lastL=L}
     }
-    // the slow-motion pass can skip frames on a busy phone: go back and grab any that were missed after impact
-    {const ident=(L,P)=>{let d=0,n=0;for(let i=0;i<L.length;i+=61){d+=Math.abs(L[i]-P[i]);n++}return d/n<.05};
-     fr.sort((p,q)=>p.t-q.t);const add=[];
-     for(let i=0;i+1<fr.length&&fr.length+add.length<90;i++){const A=fr[i],B=fr[i+1];
-       if(B.t-A.t<.045||A.t<S.impact-.08)continue;let prev=A.L;
-       for(let tq=A.t+1/60;tq<B.t-.006&&fr.length+add.length<90;tq+=1/60){await seek(tq+.002);const L=toL();if(ident(L,prev)||ident(L,B.L))continue;add.push({t:tq,L});prev=L}}
-     if(add.length){fr=fr.concat(add).sort((p,q)=>p.t-q.t)}}
+    // the slow-motion pass can skip frames on a busy phone: play the flight again, slower, and add the frames it missed
+    if('requestVideoFrameCallback' in a&&fr.length>=10){
+      fr.sort((p,q)=>p.t-q.t);const t1=Math.max(0,S.impact-.05),gaps=fr.filter((q,i)=>i&&q.t>=t1&&q.t-fr[i-1].t>.045).length;
+      if(gaps>2){st.textContent='Tracking the ball: looking at every frame…';
+        await seek(t1);a.playbackRate=.12;
+        const add=await new Promise(res=>{const out=[];let done=false;const have=fr.map(q=>q.t);
+          const fin=()=>{if(done)return;done=true;a.pause();res(out)};
+          const cb=(now,md)=>{if(done)return;const t=md.mediaTime;
+            if(t>=t1-.004&&!have.some(h=>Math.abs(h-t)<.004)&&!out.some(o=>Math.abs(o.t-t)<.004))out.push({t,L:toL()});
+            if(t>=end||fr.length+out.length>=90)fin();else a.requestVideoFrameCallback(cb)};
+          a.requestVideoFrameCallback(cb);a.addEventListener('ended',fin,{once:true});a.play().catch(fin);setTimeout(fin,25000)});
+        if(add.length)fr=fr.concat(add).sort((p,q)=>p.t-q.t)}}
     a.removeAttribute('src');a.load();
     st.textContent='Tracking the ball…';
     const lum=(L,i)=>L[i]&254,white=(L,i)=>L[i]&1;
