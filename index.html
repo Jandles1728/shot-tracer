@@ -254,9 +254,10 @@ details.wmap summary{font-weight:600;cursor:pointer;min-height:32px;display:flex
   </section>
   <section id="s1" class="off">
     <h3>Impact</h3>
-    <p>Scrub to the frame where the club meets the ball, then tap the ball.</p>
-    <div class="row"><button id="tap" class="go">Tap the ball</button><button id="jump" disabled>Jump to impact</button></div>
-    <p class="st" id="s1st" style="margin-top:10px">Not set yet</p>
+    <p>The app listens for the strike and finds the ball for you. Check the ring is on the ball. If it got it wrong, scrub to the frame where the club meets the ball and tap the ball.</p>
+    <div class="row"><button id="autoImp" class="go">Find it for me</button><button id="tap">Tap the ball</button><button id="jump" disabled>Jump to impact</button></div>
+    <p class="st" id="s1auto" style="margin-top:10px;font-weight:500"></p>
+    <p class="st" id="s1st" style="margin-top:6px">Not set yet</p>
   </section>
   <section id="s2" class="off">
     <h3>Landing</h3>
@@ -1430,6 +1431,76 @@ async function detect(){
 $('tap').onclick=()=>{S.mode=S.mode==='impact'?null:'impact';vid.pause();ui()};
 $('setLandT').onclick=()=>{vid.pause();const d=vid.currentTime-S.impact;if(d<.5){$('s2l').textContent='Scrub forward to the frame where the ball lands first.';return}landFromFrame();if(!S.trimSet)defaultTrim();ui()};
 
+/* ---------- Find impact automatically: the strike's sound, then the ball that sits still and vanishes ---------- */
+let AIMP=null;
+async function soundPeaks(){
+  // the club hitting the ball is the sharpest click in the clip: score each 10 ms by how much louder its high frequencies are than just before
+  const buf=await (await fetch(S.url)).arrayBuffer();
+  const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return [];
+  const ac=new AC();let au;try{au=await new Promise((res,rej)=>{const p=ac.decodeAudioData(buf,res,rej);if(p&&p.then)p.then(res,rej)})}finally{try{ac.close()}catch(e){}}
+  const x=au.getChannelData(0),sr=au.sampleRate,hop=Math.round(sr*.01),n=Math.floor(x.length/hop),e=new Float32Array(n);
+  let prev=0;for(let i=0;i<n;i++){let s=0;for(let j=i*hop,k=j+hop;j<k;j++){const d=x[j]-prev;prev=x[j];s+=d*d}e[i]=s}// first difference = keeps the click, drops rumble and wind
+  const lo=Math.floor((S.trimSet&&S.tin?S.tin:0)*100),hi=Math.min(n,Math.ceil(((S.trimSet&&S.tout)?S.tout:au.duration)*100));
+  const sc=[];for(let i=Math.max(lo,30);i<hi-2;i++){let b=0;for(let k=i-30;k<i-3;k++)b+=e[k];b=b/27+1e-9;const v=(e[i]+e[i+1])/b;sc.push({t:i/100,v,ab:e[i]})}
+  const mx=Math.max(...sc.map(q=>q.ab),1e-9);
+  return sc.filter(q=>q.ab>mx*.02).sort((p,q)=>q.v-p.v).reduce((out,q)=>{if(out.length<5&&!out.some(o=>Math.abs(o.t-q.t)<.4))out.push(q);return out},[]);
+}
+async function findBallAt(a,t,g,c,VW,VH){
+  // the ball sits in the same spot for well over a second before impact (the golfer moves around it), then it's gone
+  const W=c.width,H=c.height,grab=async tt=>{await new Promise(r=>{const d=()=>{a.removeEventListener('seeked',d);r()};a.addEventListener('seeked',d);a.currentTime=clamp(tt,0,a.duration-.001)});
+    g.drawImage(a,0,0,W,H);const d=g.getImageData(0,0,W,H).data,L=new Uint8Array(W*H),Wh=new Uint8Array(W*H);
+    for(let i=0,j=0;j<L.length;i+=4,j++){const r=d[i],gg=d[i+1],b=d[i+2],mx=Math.max(r,gg,b),mn=Math.min(r,gg,b);L[j]=(77*r+150*gg+29*b)>>8;Wh[j]=mx-mn<60?1:0}return {L,Wh}};
+  const pre=[];for(const dt of [-1.5,-1,-.6,-.25,-.1])if(t+dt>=0)pre.push(await grab(t+dt));
+  if(pre.length<2)return null;
+  const C=await grab(t+.3),D=await grab(t+.6),y0=Math.floor(H*.4);let best=null;
+  // the club head rests right behind the ball at address and covers it in some frames, so the ball only has to show in most of them
+  for(let r=pre.length-1;r>=Math.max(0,pre.length-3);r--){const B=pre[r],m=new Uint8Array(W*H);
+  for(let y=y0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x,v=B.L[i];if(!B.Wh[i]||v<150)continue;
+    if(v-C.L[i]<30||v-D.L[i]<30)continue;let same=0;for(const P of pre)if(Math.abs(P.L[i]-v)<=22)same++;if(same>=Math.min(3,pre.length))m[i]=1}
+  const seen=new Uint8Array(W*H),cands=[],maxN=Math.max(40,Math.round(W*H/3000));
+  for(let i=0;i<m.length;i++){if(!m[i]||seen[i])continue;const st=[i];seen[i]=1;let n=0,x0=1e9,x1=-1,y1=-1,yy0=1e9,sx=0,sy=0,sum=0;
+    while(st.length){const p=st.pop(),px=p%W,py=(p/W)|0;n++;sx+=px;sy+=py;sum+=B.L[p];if(px<x0)x0=px;if(px>x1)x1=px;if(py<yy0)yy0=py;if(py>y1)y1=py;
+      for(const q of [p-1,p+1,p-W,p+W])if(q>=0&&q<m.length&&m[q]&&!seen[q]&&Math.abs((q%W)-px)<=1){seen[q]=1;st.push(q)}}
+    const bw=x1-x0+1,bh=y1-yy0+1;if(n<3||n>maxN||Math.max(bw,bh)>2*Math.min(bw,bh)+1||n<.4*bw*bh)continue;
+    // brighter than the ring around it (a ball on grass), in every frame before impact
+    const cx=Math.round(sx/n),cy=Math.round(sy/n),rr=Math.max(bw,bh)+3;let ring=0,rn=0;
+    let chg=0;for(let k=0;k<24;k++){const xx=Math.round(cx+rr*Math.cos(k*Math.PI/12)),yy=Math.round(cy+rr*Math.sin(k*Math.PI/12));if(xx<0||yy<0||xx>=W||yy>=H)continue;const j=yy*W+xx;ring+=B.L[j];chg+=Math.abs(C.L[j]-B.L[j])+Math.abs(D.L[j]-B.L[j]);rn++}
+    const con=sum/n-ring/Math.max(1,rn);if(con<25)continue;
+    // only the ball's own spot changes after impact; if the area around it changed too, the golfer or club is covering it
+    if(chg/Math.max(1,rn)/2>14)continue;
+    cands.push({x:sx/n/W,y:sy/n/H,n,score:con*Math.sqrt(n)})}
+  cands.sort((p,q)=>q.score-p.score);if(cands[0]&&(!best||cands[0].score>best.score))best=cands[0]}
+  return best;
+}
+async function autoImpact(){
+  const st=$('s1auto');st.className='st';st.textContent='Listening for the strike and looking for the ball… (you can still tap it yourself)';$('autoImp').disabled=true;const pid0=S.pid,b0=S.ball;
+  try{
+    let peaks=[];try{peaks=await soundPeaks()}catch(e){peaks=[]}
+    const a=document.createElement('video');a.muted=true;a.playsInline=true;a.preload='auto';a.src=S.url;
+    await new Promise((res,rej)=>{a.onloadeddata=res;a.onerror=rej});
+    const VW=a.videoWidth,VH=a.videoHeight,sc=Math.min(1,540/Math.min(VW,VH)),c=document.createElement('canvas');c.width=Math.round(VW*sc);c.height=Math.round(VH*sc);
+    const g=c.getContext('2d',{willReadFrequently:true});
+    if(!peaks.length){st.textContent='This clip has no sound to listen for, so scrub to the frame where the club meets the ball and tap the ball.';return false}
+    let hit=null;
+    for(const p of peaks.slice(0,4)){const b=await findBallAt(a,p.t,g,c,VW,VH);if(b&&(!hit||b.score>hit.b.score))hit={t:p.t,b}}
+    if(!hit){a.removeAttribute('src');a.load();st.textContent='Couldn’t pick out the ball. Scrub to the frame where the club meets the ball and tap the ball.';return false}
+    // exact frame: the first one where the ball's spot changes (the club arriving)
+    const W=c.width,H=c.height,bx=Math.round(hit.b.x*W),by=Math.round(hit.b.y*H),R=3;
+    const patch=async tt=>{await new Promise(r=>{const d=()=>{a.removeEventListener('seeked',d);r()};a.addEventListener('seeked',d);a.currentTime=clamp(tt,0,a.duration-.001)});
+      g.drawImage(a,0,0,W,H);const d=g.getImageData(bx-R,by-R,2*R+1,2*R+1).data,o=[];for(let i=0;i<d.length;i+=4)o.push(d[i]+d[i+1]+d[i+2]);return o};
+    const ref=await patch(hit.t-.25);let imp=hit.t;
+    for(let tt=hit.t-.12;tt<=hit.t+.12;tt+=1/60){const q=await patch(tt);let dd=0;for(let i=0;i<q.length;i++)dd+=Math.abs(q[i]-ref[i]);if(dd/q.length>60){imp=tt;break}}
+    a.removeAttribute('src');a.load();
+    if(S.pid!==pid0||S.ball!==b0){st.textContent='';return S.pid===pid0}// you marked it yourself meanwhile, or opened another clip
+    S.impact=imp;S.ball={x:hit.b.x,y:hit.b.y};S.trail=[];S.land=null;S.apex=null;S.mode=null;
+    vid.pause();vid.currentTime=imp;AIMP=S.pid;
+    st.className='st ok';st.textContent=`Found it: impact at ${fmt(imp)}, ball marked. If the ring isn’t on the ball, tap the ball yourself on this frame. Then tap Next.`;
+    ui();return true;
+  }catch(e){st.textContent='Couldn’t find impact automatically. Scrub to the frame where the club meets the ball and tap the ball.';return false}
+  finally{$('autoImp').disabled=false}
+}
+$('autoImp').onclick=()=>autoImpact();
+
 $('resetShape').onclick=()=>{S.ctrl=null;S.dir=0;S.bend=0;shapeUI();ui()};
 const dirS=$('dirS'),bendS=$('bendS');
 function shapeUI(){dirS.value=S.dir||0;bendS.value=S.bend||0;
@@ -2029,7 +2100,7 @@ function wGo(n){
   n=clamp(n,1,7);if(n>W.step){for(let k=W.step;k<n;k++){if(wBlock(k)){n=k;break}}}
   if(S.mode&&S.mode!=='trace')S.mode=null;
   W.step=n;
-  if(n===2&&!S.ball){vid.pause();S.mode='impact'}
+  if(n===2&&!S.ball){vid.pause();S.mode='impact';if(AIMP!==S.pid){AIMP=S.pid;setTimeout(()=>{if(W.step===2&&!S.ball)autoImpact().then(ok=>{if(!ok&&W.step===2&&!S.ball)S.mode='impact'})},60)}}
   if(n===3&&!S.land){vid.pause();S.mode='land'}
   if(n===4&&S.land&&W.auto!==S.pid&&!S.trail.some(q=>!q.m&&S.trail.indexOf(q)>0)){W.auto=S.pid;setTimeout(()=>{if(W.step===4)$('detBtn').click()},50)}
   ui();
