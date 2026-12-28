@@ -266,13 +266,13 @@ details.wmap summary{font-weight:600;cursor:pointer;min-height:32px;display:flex
     <div class="row" id="landTrow" hidden><button id="setLandT">Ball lands on this frame</button></div>
     <div class="row" id="detRow" hidden style="margin-top:8px"><button id="detBtn" class="go">Detect ball flight</button><button id="traceBtn">Tap ball positions</button><button id="traceUndo" hidden>Undo tap</button><button id="extendBtn" hidden>Extend the line</button><button id="landBack" hidden>Put Lands back</button></div>
     <div class="row" id="editRow" hidden style="margin-top:8px"><button id="resetShape" hidden>Reset shape</button></div>
-    <p id="editHelp" hidden style="margin-top:8px">Pause the video, then press anywhere on the dotted line and drag it to bend the flight. Drag Lands to move where it finishes. Direction turns the launch left or right; Shape bends it left or right. Reset shape goes back to the AI’s fit.</p>
+    <p id="editHelp" hidden style="margin-top:8px">Pause the video. To curve the whole flight, tap ◀ Left or Right ▶ under Shape, or swipe left or right anywhere on the video for fine control. To bend one spot, press on the dotted line and drag it. Drag Lands to move where it finishes. Reset shape goes back to the AI’s fit.</p>
     <label class="f" for="ht">Peak height <span id="htV"></span></label>
     <input type="range" id="ht" min="0" max="1" step="0.01">
     <label class="f" for="dirS">Direction <span id="dirV"></span></label>
     <input type="range" id="dirS" min="-25" max="25" step="0.5" aria-label="Launch direction, left to right">
     <label class="f" for="bendS">Shape <span id="bendV"></span></label>
-    <input type="range" id="bendS" min="-1" max="1" step="0.02" aria-label="Ball curve, left to right">
+    <div class="row" id="bendRow" style="align-items:center;gap:8px;flex-wrap:nowrap"><button id="bendL" aria-label="Curve more to the left" style="white-space:nowrap">◀ Left</button><input type="range" id="bendS" min="-2" max="2" step="0.02" aria-label="Ball curve, left to right" style="flex:1;min-width:60px"><button id="bendR" aria-label="Curve more to the right" style="white-space:nowrap">Right ▶</button></div>
     <label class="f" style="display:flex;gap:10px;align-items:center;font-weight:500"><input type="checkbox" id="follow" style="width:22px;height:22px;accent-color:var(--accent)"> Start the line on the tracked ball</label>
     <p class="st" id="s2st" style="font-weight:500"></p>
   </section>
@@ -1171,6 +1171,7 @@ function drawHandles(ctx,W,H,d){
     const pts=flight(1e9,W,H);ctx.beginPath();ctx.moveTo(pts[0][0],pts[0][1]);for(const q of pts)ctx.lineTo(q[0],q[1]);ctx.stroke();ctx.setLineDash([]);
   }
   if(S.mode==='trace')S.trail.forEach((q,i)=>{if(!i||!q.m)return;ctx.fillStyle='#ffd60a';ctx.beginPath();ctx.arc(q.x*W,q.y*H,4*d,0,7);ctx.fill()});
+  if(G&&G.k==='swipe'&&G.moved){const b=Math.round((S.bend||0)*100),t=b?`Curves ${b>0?'right':'left'} ${Math.abs(b)}`:'Straight';ctx.font=`600 ${15*d}px system-ui,sans-serif`;const tw=ctx.measureText(t).width+24*d;ctx.fillStyle='rgba(0,0,0,.65)';ctx.beginPath();ctx.roundRect?ctx.roundRect(W/2-tw/2,14*d,tw,30*d,15*d):ctx.rect(W/2-tw/2,14*d,tw,30*d);ctx.fill();ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,W/2,29*d);ctx.textAlign='left';ctx.textBaseline='alphabetic'}
   if(S.drag==='shape'&&G&&G.s!=null&&S.ball&&S.land){const q=b3(curveK(),G.s);ctx.fillStyle='rgba(255,255,255,.9)';ctx.strokeStyle=S.color;ctx.lineWidth=2.5*d;ctx.beginPath();ctx.arc(q.x*W,q.y*H,7*d,0,7);ctx.fill();ctx.stroke()}
   if(S.ball){ctx.strokeStyle='#fff';ctx.lineWidth=2.5*d;ctx.beginPath();ctx.arc(S.ball.x*W,S.ball.y*H,11*d,0,7);ctx.stroke()}
   ctx.font=`600 ${13*d}px Barlow,sans-serif`;ctx.textAlign='center';
@@ -1252,6 +1253,7 @@ ov.addEventListener('pointerdown',e=>{
     if(false&&bi>0){const ks=keyIdx(),j=ks.indexOf(bi);S.drag='dot';G={k:'drag',i:bi,lo:j>0?ks[j-1]:0,hi:j<ks.length-1?ks[j+1]:null,orig:S.trail.map(q=>({...q})),moved:false,sx:e.clientX,sy:e.clientY};e.preventDefault();return}
     if((stp===2||stp===5)&&near(S.ball)){S.drag='ball';G={k:'drag'};e.preventDefault();return}
     if(S.sel!=null){S.sel=null;ui()}
+    if(stp===5&&S.ball&&S.land&&Z.s<=1){G={k:'swipe',sx:e.clientX,b0:S.bend||0,w:r.width,moved:false};e.preventDefault();return}
   }
   G=Z.s>1?{k:'pan',lx:e.clientX,ly:e.clientY}:null;
 });
@@ -1268,6 +1270,7 @@ ov.addEventListener('pointermove',e=>{
         S.trail=o.map((q,j)=>{let w=0;if(j===G.i)w=1;else if(j>G.lo&&j<G.i)w=(q.t-o[G.lo].t)/((c.t-o[G.lo].t)||1);else if(j>G.i&&j<=hi)w=G.hi==null?1:(o[hi].t-q.t)/((o[hi].t-c.t)||1);
           return w>0?{...q,x:q.x+dx*w,y:q.y+dy*w,...(j===G.i?{m:1}:{})}:q});S.sel=G.i}return}
     const keep=S.ctrl;if(S.drag==='ball'){S.trail=[];S.ball={x,y}}else setLandY(x,y);setApex();applyFit();if(S.drag==='land'&&keep)S.ctrl=keep;return}
+  if(G.k==='swipe'){const dx=e.clientX-G.sx;if(Math.abs(dx)>4)G.moved=true;if(G.moved){S.bend=Math.round(clamp(G.b0+dx/G.w*1.5,-2,2)*100)/100;shapeUI();ui()}return}
   if(G.k==='tap'&&Math.hypot(e.clientX-G.sx,e.clientY-G.sy)>8&&Z.s>1)G={k:'pan',lx:G.lx,ly:G.ly,fromTap:true};
   if(G.k==='tap'){G.lx=e.clientX;G.ly=e.clientY;return}
   if(G.k==='pan'){Z.x+=e.clientX-G.lx;Z.y+=e.clientY-G.ly;G.lx=e.clientX;G.ly=e.clientY;applyZ()}
@@ -1277,7 +1280,9 @@ const endP=e=>{
   if(G&&G.k==='drag'&&S.drag==='dot'&&!G.moved){S.sel=S.sel===G.i?null:G.i;ui()}else if(G&&G.k==='drag'&&S.drag==='dot')ui();
   P.delete(e.pointerId);
   if(wasTap&&e.type==='pointerup'){const {x,y}=rel(e);tapAt(x,y)}
+  const sw=G&&G.k==='swipe'&&G.moved;
   if(P.size===0){G=null;S.drag=null}else if(G&&G.k==='pinch')G=null;
+  if(sw)ui();
 };
 ov.addEventListener('pointerup',endP);ov.addEventListener('pointercancel',endP);
 
@@ -1431,6 +1436,8 @@ function shapeUI(){dirS.value=S.dir||0;bendS.value=S.bend||0;
   const d=+(S.dir||0),b=Math.round((S.bend||0)*100);
   $('dirV').textContent=d?`${Math.abs(d)}° ${d>0?'right':'left'}`:'Straight';
   $('bendV').textContent=b?`Curves ${b>0?'right':'left'} ${Math.abs(b)}`:'Straight'}
+const setBend=v=>{S.bend=Math.round(clamp(v,-2,2)*100)/100;shapeUI();ui()};
+$('bendL').onclick=()=>{setBend((S.bend||0)-.1);showEnd()};$('bendR').onclick=()=>{setBend((S.bend||0)+.1);showEnd()};
 const showEnd=()=>{if(S.land&&vid.paused&&vid.currentTime<S.impact+S.hang)vid.currentTime=Math.min(vid.duration,S.impact+S.hang)};
 dirS.oninput=()=>{S.dir=+dirS.value;shapeUI();ui();showEnd()};
 bendS.oninput=()=>{S.bend=+bendS.value;shapeUI();ui();showEnd()};
@@ -1981,7 +1988,7 @@ function buildWizard(){
     mapTrio1:$('mShape').closest('.trio'),mPicRow:$('mPicRow'),mOsmNote:$('mOsmNote'),mapTrio2:$('mYds').closest('.trio'),mEdLab:$('mEd').previousElementSibling,mEd:$('mEd'),mInfo:$('mInfo'),mTeeRow:$('mTee').parentNode,mLinkLab:$('mLink').closest('label'),mLinkRow:$('mLinkRow'),
     mShowLab:$('mShow').closest('label'),mPosLab:$('mPos').previousElementSibling,mPos:$('mPos'),
     detRow:$('detRow'),s2st:$('s2st'),folLab:$('follow').closest('label'),
-    editHelp:$('editHelp'),editRow:$('editRow'),htLab:$('ht').previousElementSibling,ht:$('ht'),dirLab:$('dirS').previousElementSibling,dirS:$('dirS'),bendLab:$('bendS').previousElementSibling,bendS:$('bendS'),
+    editHelp:$('editHelp'),editRow:$('editRow'),htLab:$('ht').previousElementSibling,ht:$('ht'),dirLab:$('dirS').previousElementSibling,dirS:$('dirS'),bendLab:$('bendRow').previousElementSibling,bendS:$('bendRow'),
     hangLab:$('hang').previousElementSibling,hang:$('hang'),hangP:$('hang').nextElementSibling};
   R.mShowP=R.mShowLab.nextElementSibling;
   const st=[null];for(let n=1;n<=7;n++)st.push(mk(n));
