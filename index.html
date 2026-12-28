@@ -310,8 +310,10 @@ details.wmap summary{font-weight:600;cursor:pointer;min-height:32px;display:flex
   <section id="s5" class="off">
     <h3>Scorecard</h3>
     <label class="f chk"><input type="checkbox" id="cShow"> Show scorecard on the video</label>
-    <label class="f" for="course">Course</label>
-    <select id="course" hidden></select><button id="crsBtn" class="crsPick" type="button"></button>
+    <div class="trio two" style="grid-template-columns:minmax(0,1fr) 120px">
+      <span><label class="f" for="crsBtn">Course</label><select id="course" hidden></select><button id="crsBtn" class="crsPick" type="button"></button></span>
+      <span><label class="f" for="teeSel">Tee</label><select id="teeSel"></select></span>
+    </div>
     <input type="text" id="cName" maxlength="40" placeholder="Course name" hidden style="margin-top:8px">
     <div class="trio">
       <span><label class="f" for="hole">Hole</label><select id="hole"></select></span>
@@ -337,9 +339,9 @@ details.wmap summary{font-weight:600;cursor:pointer;min-height:32px;display:flex
     <h3>Hole map</h3>
     <label class="f chk"><input type="checkbox" id="mShow"> Show the hole map on the video</label>
     <p class="st" style="margin-top:4px;font-weight:500">A small map in the corner. The shot draws on it as the ball flies, then shows how far it went and what's left to the middle of the green, or to a front or back pin.</p>
-    <span class="trio two" id="mCrsRow" style="grid-template-columns:minmax(0,1fr) 84px">
-      <span><label class="f" for="mCrsBtn">Course</label><select id="mCourse" hidden></select><button id="mCrsBtn" class="crsPick" type="button"></button></span>
-      <span><label class="f" for="mHole">Hole</label><select id="mHole"></select></span>
+    <span id="mCrsRow" style="display:block">
+      <label class="f" for="mCrsBtn">Course</label><select id="mCourse" hidden></select><button id="mCrsBtn" class="crsPick" type="button"></button>
+      <span class="trio two" style="margin-top:6px"><span><label class="f" for="mTeeSet">Tee</label><select id="mTeeSet"></select></span><span><label class="f" for="mHole">Hole</label><select id="mHole"></select></span></span>
     </span>
     <span class="trio two">
       <span><label class="f" for="mShape">Hole layout</label><select id="mShape"><option value="osm" id="mOsmOpt">Real hole (map data)</option><option value="straight">Straight</option><option value="left">Dogleg left</option><option value="right">Dogleg right</option><option value="pic">My picture</option></select></span>
@@ -1609,15 +1611,15 @@ function saveOsmCourse(id,name,place,D){
 let crsT=null,crsSeq=0;
 function recentCourses(){
   const seen=new Set(),out=[];
-  for(const p of Object.values(lsAll()).filter(p=>p&&p.set&&p.set.card).sort((a,b)=>(b.updated||0)-(a.updated||0))){const id=p.set.card.course;if(id&&!seen.has(id)&&getCourse(id)){seen.add(id);out.push(getCourse(id))}}
-  for(const c of [...Object.values(SAVED),...BUILT])if(!seen.has(c.id)&&out.length<8&&!(BUILT.some(b=>b.id===c.id)&&seen.has(c.id))){seen.add(c.id);out.push(SAVED[c.id]||c)}
+  for(const p of Object.values(lsAll()).filter(p=>p&&p.set&&p.set.card).sort((a,b)=>(b.updated||0)-(a.updated||0))){const c=getCourse(p.set.card.course);if(c&&!seen.has(c.name)){seen.add(c.name);out.push(c)}}
+  for(const c of [...Object.values(SAVED),...BUILT])if(!seen.has(c.name)&&out.length<8){seen.add(c.name);out.push(SAVED[c.id]||c)}
   return out.slice(0,8);
 }
 function crsRow(title,sub,fn){const b=document.createElement('button');b.className='crsItem';const t=document.createElement('b');t.textContent=title;const s=document.createElement('small');s.textContent=sub||'';b.append(t,s);b.onclick=fn;return b}
 function openCourseDlg(){
   const dlg=$('crsDlg'),list=$('crsList');$('crsQ').value='';$('crsSt').textContent='';list.innerHTML='';
   const h=document.createElement('p');h.className='f';h.textContent='Recently played';list.append(h);
-  for(const c of recentCourses())list.append(crsRow(c.name+(c.tee?` (${c.tee})`:''),c.id.startsWith('home-')||osmLoad(c.id)?'Hole maps ready':'Scorecard only',()=>{C.course=c.id;courseList();cardSave();dlg.close()}));
+  for(const c of recentCourses())list.append(crsRow(c.name,c.id.startsWith('home-')||osmLoad(c.id)?'Hole maps ready':'Scorecard only',()=>{C.course=c.id;courseList();cardSave();dlg.close()}));
   if(dlg.showModal)dlg.showModal();else dlg.setAttribute('open','');setTimeout(()=>$('crsQ').focus(),50);loadIdx();
 }
 // built-in Pacific Northwest courses: a small index, and the hole maps split into files loaded only when picked
@@ -1738,8 +1740,14 @@ function cardUI(){
   $('cardNote').textContent=!C.show?'':C.score!=null?'Hole finished: the banner fades out at the end of this clip, and your next video starts fresh.':(C.shot||1)>1?`Shot ${C.shot}: the banner stays solid the whole clip.${S.carried?' Carried on from your last video.':''} Enter your score on the last shot of the hole.`:'Shot 1: the banner fades in, then stays on into your next video. Enter your score on the last shot of the hole.';$('plyr').value=C.player||'';$('toPar').value=C.toPar||'';$('shVal').textContent=C.shot||1;
   $('sVal').textContent=C.score??'–';$('sTerm').textContent=term(C.score,co&&co.par[i]);mirrorCourse();
 }
+function teesFor(id){const co=getCourse(id);if(!co)return [];const all=[...BUILT.map(b=>SAVED[b.id]||b),...Object.values(SAVED).filter(c=>!BUILT.some(b=>b.id===c.id))];
+  const order=['Dynamite','Black','Tips','Gold','Blue','White','Green','Silver','Red','Forward'];const r=all.filter(c=>c.name===co.name);
+  return r.sort((a,b)=>{const ia=order.indexOf(a.tee),ib=order.indexOf(b.tee);return (ia<0?99:ia)-(ib<0?99:ib)})}
 function mirrorCourse(){const mc=$('mCourse'),mh=$('mHole');if(!mc)return;mc.innerHTML=courseSel.innerHTML;mc.value=courseSel.value;mh.innerHTML=holeSel.innerHTML;mh.value=holeSel.value;
-  const co=getCourse(C.course),nm=co?co.name+(co.tee?` (${co.tee})`:''):'Choose a course';for(const b of [$('crsBtn'),$('mCrsBtn')]){if(!b)continue;b.innerHTML='';const sp=document.createElement('span');sp.textContent=nm;const i=document.createElement('i');i.textContent='Change';b.append(sp,i);b.onclick=()=>openCourseDlg()}}
+  const co=getCourse(C.course),nm=co?co.name:'Choose a course';
+  for(const ts of [$('teeSel'),$('mTeeSet')]){if(!ts)continue;ts.innerHTML='';const sets=teesFor(C.course);
+    for(const t of sets){const o=document.createElement('option');o.value=t.id;o.textContent=t.tee||'Map yardage';ts.append(o)}
+    ts.value=C.course;ts.disabled=sets.length<2;ts.onchange=()=>{C.course=ts.value;courseList();cardSave()}}for(const b of [$('crsBtn'),$('mCrsBtn')]){if(!b)continue;b.innerHTML='';const sp=document.createElement('span');sp.textContent=nm;const i=document.createElement('i');i.textContent='Change';b.append(sp,i);b.onclick=()=>openCourseDlg()}}
 const cardSave=()=>{if(typeof mapUI==='function')setTimeout(mapUI,0);cardUI();savePrefs()};
 courseSel.onchange=()=>{
   if(courseSel.value==='__new'){courseSel.value=C.course;mirrorCourse();openCourseDlg();return}
