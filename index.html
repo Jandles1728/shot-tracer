@@ -73,6 +73,8 @@ main{max-width:1240px;margin:0 auto;padding:20px 16px 40px;display:grid;grid-tem
 .rr button{min-height:36px;padding:4px 10px}#rOut{width:100%;max-height:60vh;margin-top:10px;border-radius:10px;background:#000}#rPg{width:100%;margin-top:10px}
 #rPick{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px}.rp{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--panel);display:flex;flex-direction:column;padding:0;text-align:left;min-height:0}
 .rp img,.rp .ph{width:100%;aspect-ratio:9/12;object-fit:cover;display:block;background:#0d2a1d}.rp span{padding:6px 8px;font-size:13px}.rp small{display:block;color:var(--mute)}.rp[disabled]{opacity:.55}
+
+.crsPick{width:100%;text-align:left;justify-content:space-between;display:flex;gap:8px;overflow:hidden}.crsPick span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.crsPick i{font-style:normal;color:var(--accent);flex:none}
 #crsDlg{border:none;border-radius:16px;padding:16px;width:min(92vw,440px);max-height:80vh;overflow:auto;background:var(--panel);color:inherit}#crsDlg::backdrop{background:rgba(0,0,0,.45)}
 #crsList{display:flex;flex-direction:column;gap:6px}#crsList .f{margin:6px 0 2px}.crsItem{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:10px 12px;min-height:0}.crsItem small{color:var(--mute);font-weight:400}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px;margin-bottom:24px}
@@ -165,7 +167,7 @@ main{max-width:1240px;margin:0 auto;padding:20px 16px 40px;display:grid;grid-tem
 </section>
 <dialog id="crsDlg" aria-label="Choose a course">
   <h3 style="margin:0 0 8px">Choose a course</h3>
-  <input type="search" id="crsQ" placeholder="Search a course, e.g. Chambers Bay" autocomplete="off" style="width:100%">
+  <input type="search" id="crsQ" placeholder="Search courses, e.g. Chambers Bay" autocomplete="off" style="width:100%">
   <p class="st" id="crsSt" style="margin:6px 0"></p>
   <div id="crsList"></div>
   <div class="row" style="margin-top:10px"><button id="crsHand">Add it by hand (no map)</button><button id="crsCancel">Cancel</button></div>
@@ -309,7 +311,7 @@ details.wmap summary{font-weight:600;cursor:pointer;min-height:32px;display:flex
     <h3>Scorecard</h3>
     <label class="f chk"><input type="checkbox" id="cShow"> Show scorecard on the video</label>
     <label class="f" for="course">Course</label>
-    <select id="course"></select>
+    <select id="course" hidden></select><button id="crsBtn" class="crsPick" type="button"></button>
     <input type="text" id="cName" maxlength="40" placeholder="Course name" hidden style="margin-top:8px">
     <div class="trio">
       <span><label class="f" for="hole">Hole</label><select id="hole"></select></span>
@@ -336,7 +338,7 @@ details.wmap summary{font-weight:600;cursor:pointer;min-height:32px;display:flex
     <label class="f chk"><input type="checkbox" id="mShow"> Show the hole map on the video</label>
     <p class="st" style="margin-top:4px;font-weight:500">A small map in the corner. The shot draws on it as the ball flies, then shows how far it went and what's left to the middle of the green, or to a front or back pin.</p>
     <span class="trio two" id="mCrsRow" style="grid-template-columns:minmax(0,1fr) 84px">
-      <span><label class="f" for="mCourse">Course</label><select id="mCourse"></select></span>
+      <span><label class="f" for="mCrsBtn">Course</label><select id="mCourse" hidden></select><button id="mCrsBtn" class="crsPick" type="button"></button></span>
       <span><label class="f" for="mHole">Hole</label><select id="mHole"></select></span>
     </span>
     <span class="trio two">
@@ -350,7 +352,7 @@ details.wmap summary{font-weight:600;cursor:pointer;min-height:32px;display:flex
       <p style="margin-top:6px">A screenshot of the hole from above works best (Google Maps or your GPS app), tee at the bottom.</p>
       <div class="row" style="margin-top:6px"><button id="mGreen">Set green</button></div>
     </div>
-    <p id="mOsmNote" style="margin-top:6px">Real hole draws the actual fairways, greens, bunkers and water from OpenStreetMap. It's built in for The Home Course, and follows the hole and tee on your scorecard.</p>
+    <p id="mOsmNote" style="margin-top:6px">Real hole draws the actual fairways, greens, bunkers and water from OpenStreetMap. It works for any course you pick that has its holes mapped, and follows the hole and tee on your scorecard.</p>
     <span class="trio two">
       <span><label class="f" for="mYds">Hole yards</label><input type="number" id="mYds" min="50" max="800" inputmode="numeric"></span>
       <span><label class="f" for="mCarry">Shot yards</label><input type="number" id="mCarry" min="10" max="450" inputmode="numeric"></span>
@@ -1592,7 +1594,10 @@ async function addOsmCourse(r){
   const bb=r.boundingbox.map(Number),pad=.004,[s,n,w,e]=[bb[0]-pad,bb[1]+pad,bb[2]-pad,bb[3]+pad];
   const q=`[out:json][timeout:60];(way["golf"~"^(hole|green|fairway|tee|bunker|water_hazard|lateral_water_hazard)$"](${s},${w},${n},${e});relation["golf"~"^(green|fairway|bunker|water_hazard|lateral_water_hazard)$"](${s},${w},${n},${e});way["natural"="water"](${s},${w},${n},${e}););out geom;`;
   const js=await overpass(q),lat0=(bb[0]+bb[1])/2,lon0=(bb[2]+bb[3])/2,D=osmConvert(js,lat0,lon0);
-  const id='o'+String(r.osm_type||'x')[0]+r.osm_id,n18=Math.max(9,Math.min(18,D.holes.length?Math.max(...D.holes.map(h=>h[0])):18));
+  return saveOsmCourse('o'+String(r.osm_type||'x')[0]+r.osm_id,r.name,r.place,D);
+}
+function saveOsmCourse(id,name,place,D){
+  const r={name,place},n18=Math.max(9,Math.min(18,D.holes.length?Math.max(...D.holes.map(h=>h[0])):18));
   const par=Array(n18).fill(4),yds=Array(n18).fill(null);
   for(const h of D.holes){const i=h[0]-1,c=h[2];let L=0;for(let k=2;k<c.length;k+=2)L+=Math.hypot(c[k]-c[k-2],c[k+1]-c[k-1]);par[i]=h[1];yds[i]=Math.round(L/.9144)}
   while(par.length<18){par.push(4);yds.push(null)}
@@ -1613,22 +1618,38 @@ function openCourseDlg(){
   const dlg=$('crsDlg'),list=$('crsList');$('crsQ').value='';$('crsSt').textContent='';list.innerHTML='';
   const h=document.createElement('p');h.className='f';h.textContent='Recently played';list.append(h);
   for(const c of recentCourses())list.append(crsRow(c.name+(c.tee?` (${c.tee})`:''),c.id.startsWith('home-')||osmLoad(c.id)?'Hole maps ready':'Scorecard only',()=>{C.course=c.id;courseList();cardSave();dlg.close()}));
-  if(dlg.showModal)dlg.showModal();else dlg.setAttribute('open','');setTimeout(()=>$('crsQ').focus(),50);
+  if(dlg.showModal)dlg.showModal();else dlg.setAttribute('open','');setTimeout(()=>$('crsQ').focus(),50);loadIdx();
+}
+// built-in Pacific Northwest courses: a small index, and the hole maps split into files loaded only when picked
+let CIDX=null;
+async function loadIdx(){if(CIDX)return CIDX;try{const r=await fetch('courses/index.json');CIDX=r.ok?await r.json():[]}catch(e){CIDX=[]}return CIDX}
+function idxSearch(q){const toks=q.toLowerCase().replace(/golf|course|club|country|g\.?c\.?\b/g,' ').split(/\s+/).filter(Boolean),ql=q.toLowerCase();if(!CIDX||!toks.length)return [];
+  return CIDX.map(c=>{const hay=(c[1]+' '+c[2]).toLowerCase();if(!toks.every(t=>hay.includes(t)))return null;const n=c[1].toLowerCase();return {c,score:(n.startsWith(toks[0])?0:1)+(n.includes(ql)?0:.5)+(c[5]?0:2)}}).filter(Boolean).sort((a,b)=>a.score-b.score||a.c[1].localeCompare(b.c[1])).slice(0,15).map(x=>x.c)}
+async function addBuiltIn(c){
+  const st=$('crsSt');st.className='st';st.textContent=`Loading ${c[1]}…`;
+  const r=await fetch(`courses/${c[6]}.json`);if(!r.ok)throw new Error('course file missing');const all=await r.json(),D=all[c[0]]||{holes:[],f:[]};
+  return saveOsmCourse(c[0],c[1],c[2],D);
 }
 async function crsSearch(){
   const q=$('crsQ').value.trim(),list=$('crsList'),st=$('crsSt'),my=++crsSeq;if(q.length<3){openCourseDlgList();return}
   st.className='st';st.textContent='Searching…';
+  await loadIdx();if(my!==crsSeq)return;const local=idxSearch(q);list.innerHTML='';
+  if(local.length){const h=document.createElement('p');h.className='f';h.textContent='Pacific Northwest courses';list.append(h);
+    for(const c of local)list.append(crsRow(c[1],(c[2]||'')+(c[5]?` · ${c[5]} holes mapped`:' · scorecard only'),async()=>{try{const n=await addBuiltIn(c);st.className='st ok';st.textContent=n?`${c[1]} ready: ${n} holes mapped.`:`${c[1]} added. It has no hole outlines in OpenStreetMap, so the mini map uses a drawn hole.`;setTimeout(()=>$('crsDlg').close(),n?800:2500)}catch(e){st.className='st';st.textContent='Couldn’t load that course: '+(e.message||e)}}))
+    st.textContent='Tap a course to use it.';if(local.length>=5)return}
   try{
     const go=async qq=>(await (await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10&q='+encodeURIComponent(qq))).json());
     // search the name as typed and with "golf" added (plain "Chambers Bay" finds the bay, not the course)
     const lists=await Promise.all([go(q),/golf/i.test(q)?Promise.resolve([]):go(q+' golf')]),seen=new Set();
     const golf=lists.flat().filter(r=>(r.type==='golf_course'||(r.category==='leisure'&&/golf/i.test(r.type||'')))&&!seen.has(r.osm_type+r.osm_id)&&seen.add(r.osm_type+r.osm_id));
-    if(my!==crsSeq)return;list.innerHTML='';
-    if(!golf.length){st.textContent='No golf courses found with that name. Try adding the town, or Add it by hand below.';return}
-    st.textContent='Tap a course to download its holes.';
-    for(const r of golf){const parts=(r.display_name||'').split(',').map(x=>x.trim());r.name=r.name||parts[0];r.place=parts.slice(1,4).join(', ');
+    if(my!==crsSeq)return;const have=new Set(local.map(c=>c[0]));const extra=golf.filter(r=>!have.has('o'+String(r.osm_type||'x')[0]+r.osm_id));
+    if(!extra.length){if(!local.length)st.textContent='No golf courses found with that name. Try the town name, or Add it by hand below.';return}
+    const h=document.createElement('p');h.className='f';h.textContent=local.length?'More results online':'Online results';list.append(h);
+    if(!local.length)st.textContent='Tap a course to download its holes.';
+    const golfList=extra;
+    for(const r of golfList){const parts=(r.display_name||'').split(',').map(x=>x.trim());r.name=r.name||parts[0];r.place=parts.slice(1,4).join(', ');
       list.append(crsRow(r.name,r.place,async()=>{try{const n=await addOsmCourse(r);st.className='st ok';st.textContent=n?`${r.name} added with ${n} holes mapped.`:`${r.name} added. OpenStreetMap has no hole outlines for it yet, so the scorecard works and the mini map uses a drawn hole.`;setTimeout(()=>$('crsDlg').close(),n?900:2500)}catch(e){st.className='st';st.textContent='Couldn’t download the course: '+(e&&e.message||'no connection')+'. Course downloads need the web app (they may be blocked inside Claude).'}}))}
-  }catch(e){if(my!==crsSeq)return;st.className='st';st.textContent='Couldn’t search right now. Course search needs an internet connection and the web app (it may be blocked inside Claude). You can Add it by hand below.'}
+  }catch(e){if(my!==crsSeq)return;if(local.length)return;st.className='st';st.textContent='No match in the built-in Pacific Northwest courses, and online search isn’t available here. Try another spelling, or Add it by hand below.'}
 }
 function openCourseDlgList(){openCourseDlg()}
 $('crsQ').oninput=()=>{clearTimeout(crsT);crsT=setTimeout(crsSearch,700)};
@@ -1717,7 +1738,8 @@ function cardUI(){
   $('cardNote').textContent=!C.show?'':C.score!=null?'Hole finished: the banner fades out at the end of this clip, and your next video starts fresh.':(C.shot||1)>1?`Shot ${C.shot}: the banner stays solid the whole clip.${S.carried?' Carried on from your last video.':''} Enter your score on the last shot of the hole.`:'Shot 1: the banner fades in, then stays on into your next video. Enter your score on the last shot of the hole.';$('plyr').value=C.player||'';$('toPar').value=C.toPar||'';$('shVal').textContent=C.shot||1;
   $('sVal').textContent=C.score??'–';$('sTerm').textContent=term(C.score,co&&co.par[i]);mirrorCourse();
 }
-function mirrorCourse(){const mc=$('mCourse'),mh=$('mHole');if(!mc)return;mc.innerHTML=courseSel.innerHTML;mc.value=courseSel.value;mh.innerHTML=holeSel.innerHTML;mh.value=holeSel.value}
+function mirrorCourse(){const mc=$('mCourse'),mh=$('mHole');if(!mc)return;mc.innerHTML=courseSel.innerHTML;mc.value=courseSel.value;mh.innerHTML=holeSel.innerHTML;mh.value=holeSel.value;
+  const co=getCourse(C.course),nm=co?co.name+(co.tee?` (${co.tee})`:''):'Choose a course';for(const b of [$('crsBtn'),$('mCrsBtn')]){if(!b)continue;b.innerHTML='';const sp=document.createElement('span');sp.textContent=nm;const i=document.createElement('i');i.textContent='Change';b.append(sp,i);b.onclick=()=>openCourseDlg()}}
 const cardSave=()=>{if(typeof mapUI==='function')setTimeout(mapUI,0);cardUI();savePrefs()};
 courseSel.onchange=()=>{
   if(courseSel.value==='__new'){courseSel.value=C.course;mirrorCourse();openCourseDlg();return}
