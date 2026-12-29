@@ -117,6 +117,7 @@ main{max-width:1240px;margin:0 auto;padding:20px 16px 40px;display:grid;grid-tem
   <div class="hhead"><h2>Your videos</h2><label class="btn go">+ New video<input type="file" id="file" accept="video/*,.mov,.mp4,.m4v" hidden></label></div>
   <p class="hn" id="hnote">Projects save as you work. Close the app any time and pick up where you left off.</p>
   <div id="grid"></div>
+  <p class="hn" id="trainRow" hidden><span id="trainTxt"></span> <button id="trainExp" class="btn">Export training data</button> <span id="trainSt"></span></p>
   <label id="drop">
     <svg viewBox="0 0 800 380" aria-hidden="true">
       <defs>
@@ -410,7 +411,7 @@ setTimeout(getDL,0);
 
 /* ---------- storage ---------- */
 let IDBP=null;
-const idb=()=>IDBP||(IDBP=new Promise(res=>{try{const r=indexedDB.open('shot-tracer',1);r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore('videos');d.createObjectStore('exports')};r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}}));
+const idb=()=>IDBP||(IDBP=new Promise(res=>{try{const r=indexedDB.open('shot-tracer',2);r.onupgradeneeded=()=>{const d=r.result;for(const n of ['videos','exports','train'])if(!d.objectStoreNames.contains(n))d.createObjectStore(n)};r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}}));
 const idbOp=async(store,mode,fn)=>{const d=await idb();if(!d)return null;return new Promise(res=>{try{const tx=d.transaction(store,mode),q=fn(tx.objectStore(store));let out=null;if(q)q.onsuccess=()=>out=q.result;tx.oncomplete=()=>res(mode==='readonly'?out:true);tx.onerror=tx.onabort=()=>res(null)}catch(e){res(null)}})};
 const idbPut=(st,k,v)=>idbOp(st,'readwrite',o=>{o.put(v,k)});
 const idbGet=(st,k)=>idbOp(st,'readonly',o=>o.get(k));
@@ -439,7 +440,7 @@ const newId=()=>'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,7
 const cleanName=n=>(n||'clip').replace(/\.[^.]+$/,'').replace(/[^\w\- ]+/g,'').trim()||'clip';
 function snapshot(){
   return {id:S.pid,name:S.name,created:S.created||Date.now(),videoName:S.vname||'',videoSize:S.vsize||0,thumb:S.thumb||'',exp:S.exp||null,conv:S.conv||null,vc:S.vc||null,trimmed:S.trimmed||null,
-    set:{impact:S.impact,ball:S.ball,land:S.land,apex:S.apex,trail:S.trail,tin:S.tin||0,tout:S.tout||0,trimSet:!!S.trimSet,landTimed:!!S.landTimed,ctrl:S.ctrl||null,dir:S.dir||0,bend:S.bend||0,hang:S.hang,color:S.color,width:S.width,fade:S.fade,tail:S.tail,height:S.height,follow:S.follow,style:S.style,label:S.label,card:{...S.card},map:{...S.map}}};
+    set:{impact:S.impact,ball:S.ball,land:S.land,apex:S.apex,trail:S.trail,tin:S.tin||0,tout:S.tout||0,trimSet:!!S.trimSet,landTimed:!!S.landTimed,ctrl:S.ctrl||null,dir:S.dir||0,bend:S.bend||0,hang:S.hang,color:S.color,width:S.width,fade:S.fade,tail:S.tail,height:S.height,follow:S.follow,style:S.style,label:S.label,card:{...S.card},map:{...S.map},ai:S.ai||null}};
 }
 let lastJ='';
 async function autosave(force){
@@ -453,6 +454,44 @@ function makeThumb(src,t){
   try{const W=240,H=Math.round(W*(src.videoHeight||src.height)/(src.videoWidth||src.width))||320,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
     g.drawImage(src,0,0,W,H);if(t!=null){drawTracer(g,W,H,t);drawCard(g,W,H,t,null);drawMap(g,W,H,t)}return c.toDataURL('image/jpeg',.6)}catch(e){return ''}
 }
+
+/* ---------- training data: what you fixed on each finished clip, to teach the tracker ---------- */
+async function grabCrops(){
+  if(!S.url||!S.ball||S.impact==null)return {};
+  const a=document.createElement('video');a.muted=true;a.playsInline=true;a.preload='auto';a.src=S.url;
+  try{
+    await new Promise((res,rej)=>{a.onloadeddata=res;a.onerror=rej;setTimeout(rej,15000)});
+    const VW=a.videoWidth,VH=a.videoHeight,c=document.createElement('canvas'),g=c.getContext('2d');
+    const at=async tt=>{await new Promise(r=>{const d=()=>{a.removeEventListener('seeked',d);r()};a.addEventListener('seeked',d);a.currentTime=clamp(tt,0,a.duration-.001)})};
+    const cut=(x,y,n)=>{c.width=n;c.height=n;g.fillStyle='#000';g.fillRect(0,0,n,n);g.drawImage(a,Math.round(x*VW-n/2),Math.round(y*VH-n/2),n,n,0,0,n,n);return c.toDataURL('image/jpeg',.85)};
+    const out={w:VW,h:VH,ball:null,taps:[]};
+    await at(S.impact-.25);out.ball=cut(S.ball.x,S.ball.y,64);
+    for(const q of S.trail.filter(q=>q.m).slice(0,12)){await at(q.t);out.taps.push({t:+q.t.toFixed(4),img:cut(q.x,q.y,48)})}
+    return out;
+  }catch(e){return {}}finally{a.removeAttribute('src');a.load()}
+}
+const r4=v=>v==null?null:+(+v).toFixed(4),rp=q=>q?{x:r4(q.x),y:r4(q.y)}:null;
+async function saveTraining(){
+  if(!S.pid||!S.ball||S.impact==null)return;
+  const crops=await grabCrops();
+  const rec={v:1,id:S.pid,name:S.name,video:S.vname||'',saved:new Date().toISOString(),w:crops.w||0,h:crops.h||0,
+    course:S.card&&S.card.course||'',hole:S.card&&S.card.hole||null,shot:S.card&&S.card.shot||null,
+    final:{impact:r4(S.impact),ball:rp(S.ball),land:rp(S.land),hang:r4(S.hang),height:r4(S.height),tin:r4(S.tin),tout:r4(S.tout),
+      trail:S.trail.map(q=>({t:r4(q.t),x:r4(q.x),y:r4(q.y),...(q.m?{m:1}:{})})),shaped:!!(S.ctrl||S.dir||S.bend)},
+    ai:S.ai||null,crops:{ball:crops.ball||null,taps:crops.taps||[]}};
+  await idbPut('train',S.pid,rec);trainUI();
+}
+async function trainAll(){return (await idbOp('train','readonly',o=>o.getAll()))||[]}
+async function trainUI(){const row=$('trainRow');if(!row)return;const n=(await trainAll()).length;row.hidden=!n;
+  $('trainTxt').textContent=`Training data: ${n} finished clip${n===1?'':'s'} saved on this device.`}
+async function saveFile(name,blob){
+  const dl=await getDL();if(dl){await dl.save({filename:name,data:blob});return}
+  const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),30000);
+}
+$('trainExp').onclick=async()=>{const st=$('trainSt');const recs=await trainAll();if(!recs.length){st.textContent='Nothing saved yet.';return}
+  const b=new Blob([JSON.stringify({app:'shot-tracer',kind:'training',v:1,exported:new Date().toISOString(),records:recs})],{type:'application/json'});
+  try{await saveFile(`shot-tracer-training-${new Date().toISOString().slice(0,10)}.json`,b);st.textContent='Saved. Send that file over in chat and it goes into the training repo.'}
+  catch(e){st.textContent=e&&e.code==='declined'?'Save cancelled.':'Couldn’t save here.'}};
 
 /* ---------- converter (ffmpeg in the browser) ---------- */
 let FF=null,FFload=null;
@@ -648,7 +687,7 @@ async function showHome(){
   renderHome();
 }
 let cloudDone=false;cloud.then(()=>{cloudDone=true;if(!$('home').hidden)renderHome()});
-async function renderHome(){if(typeof renderReels==='function')renderReels();
+async function renderHome(){trainUI();if(typeof renderReels==='function')renderReels();
   const list=cloudDone?await listProjects():Object.values(lsAll()).sort((a,b)=>(b.updated||0)-(a.updated||0));
   if($('home').hidden)return;
   const g=$('grid');
@@ -696,7 +735,7 @@ function setVideo(blob){
 async function newProject(f){
   if(!f)return;
   Object.assign(S,{conv:null,pid:newId(),created:Date.now(),name:cleanName(f.name),vname:f.name||'',vsize:f.size||0,thumb:'',exp:null,
-    impact:null,ball:null,apex:null,land:null,trail:[],mode:'impact',trimSet:false,landTimed:false,tin:0,tout:0,ctrl:null,dir:0,bend:0,fit:null,sel:null,vc:null,cutA:null,cutB:null,trimmed:null});
+    impact:null,ball:null,apex:null,land:null,trail:[],ai:null,mode:'impact',trimSet:false,landTimed:false,tin:0,tout:0,ctrl:null,dir:0,bend:0,fit:null,sel:null,vc:null,cutA:null,cutB:null,trimmed:null});
   // carry the scorecard on to the next shot until the hole is finished (a score entered); otherwise start clean
   {const prev=Object.values(lsAll()).filter(p=>p&&p.id!==S.pid&&p.set&&p.set.card).sort((a,b)=>(b.created||0)-(a.created||0))[0],pc=prev&&prev.set.card;
    if(pc&&pc.show&&pc.score==null){Object.assign(S.card,{course:pc.course,hole:pc.hole,player:pc.player||'',toPar:pc.toPar||'',pos:pc.pos||S.card.pos,when:pc.when||S.card.when,shot:Math.min(15,(pc.shot||1)+1),score:null,show:true});S.carried=true}
@@ -717,7 +756,7 @@ async function openProject(p){
   const st=p.set||{};
   S.ctrl=null;S.sel=null;
   S.dir=0;S.bend=0;
-  for(const k of ['ctrl','dir','bend','impact','ball','land','apex','tin','tout','trimSet','landTimed','hang','color','width','fade','tail','height','follow','style','label'])if(k in st)S[k]=st[k];
+  S.ai=null;for(const k of ['ctrl','dir','bend','impact','ball','land','apex','tin','tout','trimSet','landTimed','hang','color','width','fade','tail','height','follow','style','label','ai'])if(k in st)S[k]=st[k];
   S.trail=Array.isArray(st.trail)?st.trail:[];
   S.carried=false;if(st.card)Object.assign(S.card,st.card);
   S.map={show:false,shape:'straight',img:null,tee:null,green:null,land:null,carry:null,yds:null,par:null,...(st.map||{})};if(typeof mapLoad==='function')mapLoad();
@@ -1439,7 +1478,7 @@ async function detect(){
     const pts=(best||[]).map(p=>({t:fr[p.k].t,x:(p.x/k2+X0)/VW,y:p.y/k2/VH}));
     const man=[];// Detect starts fresh; hand taps are cleared
     if(!pts.length){S.trail=man.length?mergeTrail([{t:S.impact,x:S.ball.x,y:S.ball.y}],man):[];setApex();applyFit();st.textContent=man.length?"Couldn't pick out the ball, so the line follows the positions you tapped.":"Couldn't pick out the ball. Tap ball positions to show the app where it went, or drag the white dot.";return}
-    S.trail=mergeTrail([{t:S.impact,x:S.ball.x,y:S.ball.y},...pts],man);applyFit();S.ctrl=null;
+    S.trail=mergeTrail([{t:S.impact,x:S.ball.x,y:S.ball.y},...pts],man);applyFit();S.ctrl=null;S.ai={...(S.ai||{}),trail:pts.map(q=>({t:+q.t.toFixed(4),x:+q.x.toFixed(4),y:+q.y.toFixed(4)}))};
     setApex();
     const l=pts[pts.length-1],past=S.land&&side&&(l.x-S.land.x)*side>.03;
     st.className='st ok';st.textContent=(past?'The ball was still heading past your landing spot when it was last seen, so the line has to double back. If it landed further over, drag Lands out there. ':'')+(pts.length<3?`Found the ball just after impact, then it was hidden. The line launches the way it left and carries on to your landing spot. Tap ball positions if you can see more of it.`:`Found the ball for ${(l.t-S.impact).toFixed(2)} s after impact. The line is fitted to it and carries on to your landing spot. Drag the white dot if it needs a nudge.`);
@@ -1552,7 +1591,7 @@ async function autoImpact(){
     for(let tt=hit.lo!=null?hit.lo-.05:hit.t-.12;tt<=(hit.hi!=null?hit.hi+.05:hit.t+.12);tt+=1/60){const q=await patch(tt);let dd=0;for(let i=0;i<q.length;i++)dd+=Math.abs(q[i]-ref[i]);if(dd/q.length>60){imp=tt;break}}
     a.removeAttribute('src');a.load();
     if(S.pid!==pid0||S.ball!==b0){st.textContent='';return S.pid===pid0}// you marked it yourself meanwhile, or opened another clip
-    S.impact=imp;S.ball={x:hit.b.x,y:hit.b.y};S.trail=[];S.land=null;S.apex=null;S.mode=null;
+    S.impact=imp;S.ball={x:hit.b.x,y:hit.b.y};S.trail=[];S.land=null;S.apex=null;S.mode=null;S.ai={...(S.ai||{}),impact:imp,ball:{x:hit.b.x,y:hit.b.y},guess};
     vid.pause();vid.currentTime=imp;AIMP=S.pid;
     st.className='st'+(guess?'':' ok');st.textContent=guess?`Best guess: impact at ${fmt(imp)} (couldn’t use the sound, so this is from the picture alone). Check the ring is on the ball at impact; if not, scrub to impact and tap the ball.`:`Found it: impact at ${fmt(imp)}, ball marked. If the ring isn’t on the ball, tap the ball yourself on this frame. Then tap Next.`;
     ui();return true;
@@ -1853,6 +1892,7 @@ $('exp').onclick=async()=>{
     if(newThumb)S.thumb=newThumb;
     st.textContent='Saving to your videos…';
     const exp=await storeExport(blob,ext);
+    saveTraining().catch(()=>{});
     $('sndRow').hidden=!S.sync;sndShow();
     const kept=exp?' Saved to your videos.':'';
     const dl=await getDL();
