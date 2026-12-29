@@ -981,6 +981,10 @@ function applyFit(){
   const tr=S.trail;if(!S.ball||!S.land||tr.length<2){S.fit=null;S.tfit=null;return}
   const ar=AR(),P=S.ball,E=S.land,L=tr[tr.length-1],n=tr.length-1;
   const exitTop=L.y<.07&&L.y<tr[Math.max(0,n-5)].y-.002,PEAK=-.25;
+  // still climbing when last seen: the line has to keep rising past that point, by more the faster it was climbing
+  let k0=n;while(k0>1&&L.t-tr[k0-1].t<.12)k0--;k0=Math.max(1,k0-1);
+  const vy=n>=2&&L.t>tr[k0].t?(L.y-tr[k0].y)/(L.t-tr[k0].t):0,vx=n>=2&&L.t>tr[k0].t?(L.x-tr[k0].x)/(L.t-tr[k0].t):0;
+  const rising=!exitTop&&n>=3&&vy<-.05&&L.y>.03&&E.x>0&&E.x<1&&E.y>L.y+.05,riseTop=L.y-clamp(-vy*.35,.04,.25);
   const use=tr.filter((q,i)=>i&&q.y>.02&&q.y<.98&&q.x>.01&&q.x<.99);if(use.length<1){S.fit=null;S.tfit=null;return}
   const mk=v=>({P,C1:{x:v[0],y:v[1]},C2:{x:v[2],y:v[3]},E});
   const d2=(K,q)=>{let bs=0,bd=1e9;for(let s=0;s<=1.0001;s+=.02){const b=b3(K,s),d=(b.x-q.x)**2*ar*ar+(b.y-q.y)**2;if(d<bd){bd=d;bs=s}}
@@ -988,11 +992,13 @@ function applyFit(){
   const cost=v=>{const K=mk(v);let e=0;for(const q of use)e+=d2(K,q);e/=use.length;
     let top=1;for(let s=0;s<=1.0001;s+=.04)top=Math.min(top,b3(K,s).y);
     if(exitTop&&top>PEAK)e+=5*(top-PEAK)**2;
+    if(rising)e+=(top>riseTop?1.5:.4)*(top-riseTop)**2;
     // past the last spot the ball was seen, hold the same bend: no drifting out past the landing and hooking back
     {let sL=0,bd=1e9;for(let s=0;s<=1.0001;s+=.02){const q=b3(K,s),d=(q.x-L.x)**2*ar*ar+(q.y-L.y)**2;if(d<bd){bd=d;sL=s}}
      const lo=Math.min(L.x,E.x)-.005,hi=Math.max(L.x,E.x)+.005;let o=0,px=null,flip=0,dir=Math.sign(E.x-L.x);
      for(let s=sL;s<=1.0001;s+=.02){const x=b3(K,s).x;if(x>hi)o+=(x-hi)**2;if(x<lo)o+=(lo-x)**2;if(px!=null&&dir&&(x-px)*dir<-.0005)flip+=((x-px)*dir)**2;px=x}
-     e+=20*o+50*flip}
+     e+=20*o+50*flip;
+     if(rising){const a=b3(K,Math.min(1,sL+.03)),b0=b3(K,sL),tx=(a.x-b0.x)*ar,ty=a.y-b0.y,tl=Math.hypot(tx,ty)||1,dl=Math.hypot(vx*ar,vy)||1;e+=.004*(1-(tx*vx*ar+ty*vy)/(tl*dl))}}
     if(top<-1.5)e+=(top+1.5)**2;return e};
   // starting guesses: up along the launch line, bending toward the landing spot
   const a=tr[Math.min(3,n)],ux=(a.x-P.x),uy=(a.y-P.y),len=Math.hypot(ux*ar,uy)||1;
@@ -1004,9 +1010,9 @@ function applyFit(){
   // Peak height: aim the hidden peak higher or lower, but keep the line on the ball where it was seen
   if(Math.abs(S.height-.7)>.01){const topOf=v=>{const K=mk(v);let t=1;for(let s=0;s<=1.0001;s+=.04)t=Math.min(t,b3(K,s).y);return t};
     const target=topOf(best.x)-(S.height-.7)*.8;
-    const cost2=v=>{const K=mk(v);let e=0;for(const q of use)e+=d2(K,q);e/=use.length;const tp=topOf(v);return 600*e+(tp-target)**2+(exitTop&&tp>PEAK?5*(tp-PEAK)**2:0)};
+    const cost2=v=>{const K=mk(v);let e=0;for(const q of use)e+=d2(K,q);e/=use.length;const tp=topOf(v);return 600*e+(tp-target)**2+(exitTop&&tp>PEAK?5*(tp-PEAK)**2:0)+(rising&&tp>riseTop?1.5*(tp-riseTop)**2:0)};
     best=nelder(cost2,best.x,[.04,.08,.04,.08],260)}
-  const K=mk(best.x);S.fit={C1:K.C1,C2:K.C2};S.tfit={t:L.t,x:L.x,y:L.y,exitTop};
+  const K=mk(best.x);S.fit={C1:K.C1,C2:K.C2};S.tfit={t:L.t,x:L.x,y:L.y,exitTop,rising};
 }
 const hseg=(q,y0,y1,m0,m1)=>{const q2=q*q,q3=q2*q;return (2*q3-3*q2+1)*y0+(q3-2*q2+q)*m0+(-2*q3+3*q2)*y1+(q3-q2)*m1};
 // how far along the line the ball is at time t: passes through the tracked ball at its tracked time
@@ -1039,8 +1045,8 @@ function timeFit(K,L){
   const Kn=[sm[0]];for(let i=1;i<sm.length-1;i++)if(i<=4||i%step===0)Kn.push(sm[i]);Kn.push(sm[sm.length-1]);
   const last=Kn[Kn.length-1];
   // ball left through the top: the peak is out of view, so time it near the middle of the flight
-  if(S.tfit&&S.tfit.exitTop){let sa=0,top=1;for(let s=0;s<=1.0001;s+=.01){const y=b3(K,s).y;if(y<top){top=y;sa=s}}
-    const ua=s2a(L,sa),pa=Math.max(last.x+.08,.5);if(ua>last.y+.01&&pa<.9)Kn.push({x:pa,y:ua})}
+  if(S.tfit&&(S.tfit.exitTop||S.tfit.rising)){let sa=0,top=1;for(let s=0;s<=1.0001;s+=.01){const y=b3(K,s).y;if(y<top){top=y;sa=s}}
+    const ua=s2a(L,sa),pa=Math.max(last.x+.08,S.tfit.exitTop?.5:.45);if(ua>last.y+.01&&pa<.9)Kn.push({x:pa,y:ua})}
   Kn.push({x:1,y:1});
   return monoSpline(Kn,1.25);
 }
