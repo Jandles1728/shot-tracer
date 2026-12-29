@@ -608,7 +608,8 @@ async function trimClip(){
     await ffRun(['-hide_banner','-ss',(K+.0005).toFixed(4),'-i',path,'-t',(b-K).toFixed(3),'-map','0:v:0','-map','0:a:0?','-c','copy',...(hevc?['-tag:v','hvc1']:[]),'-avoid_negative_ts','make_zero','-movflags','+faststart','/trim.mp4']);
     const data=await FF.readFile('/trim.mp4');await FF.deleteFile('/trim.mp4');try{await FF.unmount('/in')}catch(e){}
     const file=new File([data],cleanName(S.vname||'clip')+'.mp4',{type:'video/mp4'});
-    if(S.impact!=null){S.impact-=K;S.trail=S.trail.map(q=>({...q,t:q.t-K}));S.tin=Math.max(0,(S.tin||0)-K);S.tout=Math.max(S.tin+.5,(S.tout||0)-K);applyFit()}
+    if(S.impact!=null){S.impact-=K;S.trail=S.trail.map(q=>({...q,t:q.t-K})).filter(q=>q.t>=0&&q.t<=b-K);S.tin=Math.max(0,(S.tin||0)-K);S.tout=Math.max(S.tin+.5,(S.tout||0)-K);
+      if(S.impact<0||S.impact>b-K){S.impact=null;S.ball=null;S.apex=null;S.land=null;S.fit=null;S.tfit=null;S.trail=S.trail.filter(q=>q.m);AIMP=null}else applyFit()}
     if(S.vc&&S.vc.id&&AS){AS.delete(S.vc.id).catch(()=>{});S.vc=null}
     S.trimmed={from:K,to:b};S.cutA=S.cutB=null;S.vsize=file.size;S.tin=Math.max(0,a-K);S.tout=b-K;S.trimSet=a-K>.05;
     setVideo(file);vid.addEventListener('loadedmetadata',()=>{vid.currentTime=clamp(a-K,0,vid.duration)},{once:true});
@@ -941,7 +942,7 @@ function showSavedExport(exp){
   else idbGet('exports',exp.id).then(b=>{if(b&&S.pid===exp.id){S.out={blob:b,ext:exp.ext,url:URL.createObjectURL(b)};$('out').src=S.out.url;$('out').hidden=false;$('save').hidden=false}});
 }
 const noPlay=()=>{if(S.src&&!S.converting&&!$('editor').hidden){showConverter();return}const e=$('err');e.hidden=false;e.textContent="This browser can't show the picture in this clip. iPhones record in HEVC (High Efficiency), which Chrome and the Claude desktop app often can't decode. Open this page in Safari, or use an H.264 copy of the clip. For future clips: iPhone Settings → Camera → Formats → Most Compatible."};
-vid.addEventListener('loadedmetadata',()=>{scrub.max=vid.duration||1;setTimeout(ui,0);if(!vid.videoWidth){noPlay();return}size();ui()});
+vid.addEventListener('loadedmetadata',()=>{scrub.max=vid.duration||1;if(badImpact()){const n=$('s1auto');if(n){n.className='st';n.textContent='The impact on this clip was from a part of the video that was cut away, so it’s been cleared. Your ball taps and landing are kept. Tap Find it for me, or scrub to impact and tap the ball.'}autosave(true)}setTimeout(ui,0);if(!vid.videoWidth){noPlay();return}size();ui()});
 vid.addEventListener('loadeddata',()=>{if(!vid.videoWidth)noPlay()});
 vid.addEventListener('error',noPlay);
 
@@ -1280,10 +1281,14 @@ const P=new Map();let G=null;
 function handLand(){}// with the map placing the landing, moving Lands by hand only changes its height (see setLandY)
 const linked=()=>!!(S.map&&S.map.link&&S.map.cal&&S.map._py!=null);
 function setLandY(x,y){if(linked()){S.map.ly=y-S.map._py;S.land={x:S.land?S.land.x:x,y:clamp(y,0,1)};if(typeof mapUI==='function')mapUI()}else S.land={x,y}}
+function keepTaps(imp,b){const k=S.trail.filter(q=>q.m&&q.t>imp+.005);S.trail=k.length?[{t:imp,x:b.x,y:b.y},...k]:[];return k.length}
+// impact outside the video (e.g. found on a shot you later cut away): forget it, keep your taps, find it again
+function badImpact(){if(S.impact==null)return false;const d=vid.duration;if(S.impact>=-.01&&!(d&&S.impact>d+.01))return false;
+  S.impact=null;S.ball=null;S.apex=null;S.fit=null;S.tfit=null;S.trail=S.trail.filter(q=>q.m&&q.t>=0);S.mode='impact';AIMP=null;return true}
 function tapAt(x,y){
   x=clamp(x,0,1);y=clamp(y,0,1);
   if(S.mode==='mapcal'){S.map.cal={x,y};S.mode=null;syncVideoLand(true);mapUI();ui();return}
-  if(S.mode==='impact'){vid.pause();S.impact=vid.currentTime;S.ball={x,y};S.trail=[];S.land=null;S.apex=null;S.mode=W.built&&W.step===2?null:'land';$('s2st').textContent='';ui();return}
+  if(S.mode==='impact'){vid.pause();S.impact=vid.currentTime;S.ball={x,y};const kept=keepTaps(S.impact,S.ball);if(!kept)S.land=null;S.apex=null;S.mode=W.built&&W.step===2?null:(S.land?null:'land');if(kept){setApex();applyFit()}$('s2st').textContent='';ui();return}
   if(S.mode==='trace'){
     const t=vid.currentTime;if(S.impact==null||t<=S.impact+.005){$('s2st').textContent='Step forward past impact first, then tap the ball.';return}
     const man=S.trail.filter(q=>q.m&&Math.abs(q.t-t)>.005);man.push({t,x,y,m:1});man.sort((a,b)=>a.t-b.t);
@@ -1591,7 +1596,7 @@ async function autoImpact(){
     for(let tt=hit.lo!=null?hit.lo-.05:hit.t-.12;tt<=(hit.hi!=null?hit.hi+.05:hit.t+.12);tt+=1/60){const q=await patch(tt);let dd=0;for(let i=0;i<q.length;i++)dd+=Math.abs(q[i]-ref[i]);if(dd/q.length>60){imp=tt;break}}
     a.removeAttribute('src');a.load();
     if(S.pid!==pid0||S.ball!==b0){st.textContent='';return S.pid===pid0}// you marked it yourself meanwhile, or opened another clip
-    S.impact=imp;S.ball={x:hit.b.x,y:hit.b.y};S.trail=[];S.land=null;S.apex=null;S.mode=null;S.ai={...(S.ai||{}),impact:imp,ball:{x:hit.b.x,y:hit.b.y},guess};
+    S.impact=imp;S.ball={x:hit.b.x,y:hit.b.y};const kept=keepTaps(imp,S.ball);if(!kept)S.land=null;S.apex=null;S.mode=null;if(kept){setApex();applyFit()}S.ai={...(S.ai||{}),impact:imp,ball:{x:hit.b.x,y:hit.b.y},guess};
     vid.pause();vid.currentTime=imp;AIMP=S.pid;
     st.className='st'+(guess?'':' ok');st.textContent=guess?`Best guess: impact at ${fmt(imp)} (couldn’t use the sound, so this is from the picture alone). Check the ring is on the ball at impact; if not, scrub to impact and tap the ball.`:`Found it: impact at ${fmt(imp)}, ball marked. If the ring isn’t on the ball, tap the ball yourself on this frame. Then tap Next.`;
     ui();return true;
