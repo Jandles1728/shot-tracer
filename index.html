@@ -1088,7 +1088,19 @@ function timeFit(K,L){
   if(S.tfit&&(S.tfit.exitTop||S.tfit.rising)){let sa=0,top=1;for(let s=0;s<=1.0001;s+=.01){const y=b3(K,s).y;if(y<top){top=y;sa=s}}
     const ua=s2a(L,sa),pa=Math.max(last.x+.08,S.tfit.exitTop?.5:.45);if(ua>last.y+.01&&pa<.9)Kn.push({x:pa,y:ua})}
   Kn.push({x:1,y:1});
-  return monoSpline(Kn,1.25);
+  return keepMoving(monoSpline(Kn,1.25),last.x,last.y);
+}
+// after the last seen point the line must not stall: give the tip a minimum pace (a share of its average pace from there
+// to landing), easing in so there is no jolt, and still arriving at the landing at the same moment
+function keepMoving(f,x0,y0){
+  if(!(x0>0&&x0<.95&&y0<.98))return f;
+  const N=400,h=(1-x0)/N,rem=1-y0,floor=.6*rem/(1-x0)*h,d=[];
+  for(let i=0;i<N;i++)d.push(Math.max(f(x0+(i+1)*h)-f(x0+i*h),floor));
+  const ramp=i=>{const t=Math.min(1,i/(N*.12));return t*t*(3-2*t)};
+  const tot=k=>{let a=0;for(let i=0;i<N;i++)a+=d[i]*(1+(k-1)*ramp(i));return a};
+  let lo=0,hi=1;for(let it=0;it<40;it++){const k=(lo+hi)/2;if(tot(k)>rem)hi=k;else lo=k}
+  const k=(lo+hi)/2,cum=[0];for(let i=0;i<N;i++)cum.push(cum[i]+d[i]*(1+(k-1)*ramp(i)));
+  return x=>{if(x<=x0)return f(x);const u=Math.min(N,(x-x0)/h),i=Math.min(N-1,Math.floor(u));return y0+cum[i]+(cum[i+1]-cum[i])*(u-i)};
 }
 // monotone cubic through the knots (no overshoot, no speed jumps); endMul sets the arrival pace
 function monoSpline(K,endMul){
