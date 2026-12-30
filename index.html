@@ -1649,9 +1649,12 @@ async function addOsmCourse(r){
   return saveOsmCourse('o'+String(r.osm_type||'x')[0]+r.osm_id,r.name,r.place,D);
 }
 // tee sets from the tee boxes drawn on the map: per hole, the box farthest from the green is the back tee, the nearest the forward tee
+const REALTEES={"ow26787026":{"par":[4,4,3,5,4,4,4,5,3,4,4,4,5,4,3,4,3,5],"tees":[["Black",[494,415,167,522,457,452,467,558,197,394,460,295,519,455,171,396,200,539]],["Blue",[487,403,160,484,429,422,437,521,194,380,424,270,500,423,159,355,186,514]],["Blue/Sand",[487,372,160,484,429,380,423,487,194,380,402,270,482,406,159,355,186,486]],["Sand",[460,372,141,471,415,380,423,487,164,364,402,252,482,406,143,329,168,486]],["White",[432,346,128,416,383,318,406,440,138,331,383,233,451,387,116,319,133,462]],["Teal",[340,281,89,337,313,267,345,405,72,265,326,208,348,313,102,202,89,406]]]},"or12813742":{"par":[4,5,3,4,4,4,4,3,5,4,5,4,4,3,5,4,3,4],"tees":[["Black",[342,521,226,467,411,314,327,183,480,357,508,380,312,183,494,358,180,360]],["Blue",[332,498,197,442,398,308,320,170,470,349,494,371,296,172,491,354,174,353]],["White",[318,479,188,364,328,297,311,152,458,335,472,335,287,157,482,348,161,344]],["Gold",[276,436,146,333,320,258,293,133,402,301,398,326,250,138,415,282,138,301]]]},"ow296598231":{"par":[4,4,3,4,5,3,4,4,5,5,4,4,5,3,4,4,3,4],"tees":[["Black",[422,458,195,423,501,195,399,463,525,458,419,444,524,157,471,428,190,411]],["Green",[402,425,170,378,492,173,377,382,519,452,406,397,500,143,422,413,174,376]],["Green/White",[382,407,170,378,476,164,377,363,519,452,396,382,500,131,397,390,174,376]],["White",[382,407,144,358,476,164,359,363,502,425,396,382,484,131,397,390,161,357]],["White/Gold",[382,358,144,358,476,118,359,300,468,425,336,347,484,131,358,329,161,357]],["Gold",[318,358,125,299,451,118,339,300,468,406,336,347,454,110,358,329,148,340]]]}};// real scorecards (tee names + yards), keyed by map course id
 function osmTeeSets(id,D){
-  const base=SAVED[id];if(!base||!D||!D.holes.length)return;base.tsets=1;
+  const base=SAVED[id];if(!base||!D||!D.holes.length)return;base.tsets=2;
   for(const k of Object.keys(SAVED))if(SAVED[k].osmId===id)delete SAVED[k];
+  const RT=REALTEES[id];
+  if(RT){base.par=RT.par.slice();RT.tees.forEach(([nm,yds],j)=>{if(!j){base.tee=nm;base.yds=yds.slice()}else{const k=id+'-'+nm.toLowerCase().replace(/[^a-z0-9]+/g,'');SAVED[k]={...base,id:k,tee:nm,yds:yds.slice(),osmId:id,tsets:undefined}}});return}
   const tees=[];for(const [k,a] of D.f){if(k!=='t'||a.length<6)continue;let x=0,y=0,n=a.length/2;for(let i=0;i<a.length;i+=2){x+=a[i];y+=a[i+1]}tees.push([x/n,y/n])}
   if(!tees.length)return;
   const H=D.holes.map(h=>{const c=h[2],P=[];for(let i=0;i<c.length;i+=2)P.push([c[i],c[i+1]]);const cum=[0];for(let i=1;i<P.length;i++)cum.push(cum[i-1]+Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]));return {n:h[0],P,cum,tot:cum[cum.length-1],ys:[]}});
@@ -1809,8 +1812,9 @@ function cardUI(){
   $('cardNote').textContent=!C.show?'':C.score!=null?'Hole finished: the banner fades out at the end of this clip, and your next video starts fresh.':(C.shot||1)>1?`Shot ${C.shot}: the banner stays solid the whole clip.${S.carried?' Carried on from your last video.':''} Enter your score on the last shot of the hole.`:'Shot 1: the banner fades in, then stays on into your next video. Enter your score on the last shot of the hole.';$('plyr').value=C.player||'';$('toPar').value=C.toPar||'';$('shVal').textContent=C.shot||1;
   $('sVal').textContent=C.score??'–';$('sTerm').textContent=term(C.score,co&&co.par[i]);mirrorCourse();
 }
-function teesFor(id){{const b=SAVED[id]&&(SAVED[id].osmId||id);if(b&&SAVED[b]&&SAVED[b].osm&&!SAVED[b].tsets){const D=osmLoad(b);if(D){osmTeeSets(b,D);saveCourses()}}}const co=getCourse(id);if(!co)return [];const all=[...BUILT.map(b=>SAVED[b.id]||b),...Object.values(SAVED).filter(c=>!BUILT.some(b=>b.id===c.id))];
+function teesFor(id){{const b=SAVED[id]&&(SAVED[id].osmId||id);if(b&&SAVED[b]&&SAVED[b].osm&&(SAVED[b].tsets||0)<2){const D=osmLoad(b);if(D){osmTeeSets(b,D);saveCourses()}}}const co=getCourse(id);if(!co)return [];const all=[...BUILT.map(b=>SAVED[b.id]||b),...Object.values(SAVED).filter(c=>!BUILT.some(b=>b.id===c.id))];
   const order=['Dynamite','Black','Tips','Back','Gold','Blue','Middle','White','Green','Silver','Red','Forward'];const r=all.filter(c=>c.name===co.name);
+  const tot=c=>(c.yds||[]).reduce((x,y)=>x+(y||0),0);if(r.some(c=>c.osm))return r.sort((a,b)=>tot(b)-tot(a));// map courses: longest tees first
   return r.sort((a,b)=>{const ia=order.indexOf(a.tee),ib=order.indexOf(b.tee);return (ia<0?99:ia)-(ib<0?99:ib)})}
 function mirrorCourse(){const mc=$('mCourse'),mh=$('mHole');if(!mc)return;mc.innerHTML=courseSel.innerHTML;mc.value=courseSel.value;mh.innerHTML=holeSel.innerHTML;mh.value=holeSel.value;
   const co=getCourse(C.course),nm=co?co.name:'Choose a course';
