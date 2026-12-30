@@ -735,7 +735,8 @@ function resetExportUI(){$('sndRow').hidden=true;$('out').hidden=true;$('save').
 function showEditor(){$('home').hidden=true;$('editor').hidden=false;$('pname').value=S.name;$('saved').textContent='';resetZ&&0;scrollTo(0,0)}
 function setVideo(blob){
   S.src=blob;$('conv').hidden=true;
-  if(S.url)URL.revokeObjectURL(S.url);S.url=URL.createObjectURL(blob);
+  // let go of the old copy only once the new one is in, or the player reports a bogus 'can't load' for it
+  const old=S.url;S.url=URL.createObjectURL(blob);if(old)setTimeout(()=>URL.revokeObjectURL(old),4000);
   $('err').hidden=true;$('relink').hidden=true;$('stage').hidden=false;vid.src=S.url;vid.load();ui();
 }
 async function newProject(f){
@@ -946,10 +947,24 @@ function showSavedExport(exp){
   if(exp.kind==='asset'){$('out').src=blobURL(exp.id);$('out').hidden=false;$('save').hidden=false}
   else idbGet('exports',exp.id).then(b=>{if(b&&S.pid===exp.id){S.out={blob:b,ext:exp.ext,url:URL.createObjectURL(b)};$('out').src=S.out.url;$('out').hidden=false;$('save').hidden=false}});
 }
-const noPlay=()=>{if(S.src&&!S.converting&&!$('editor').hidden){showConverter();return}const e=$('err');e.hidden=false;e.textContent="This browser can't show the picture in this clip. iPhones record in HEVC (High Efficiency), which Chrome and the Claude desktop app often can't decode. Open this page in Safari, or use an H.264 copy of the clip. For future clips: iPhone Settings → Camera → Formats → Most Compatible."};
+// the copy on this device won't play (often the iPhone original on a computer), but the project has a playable copy saved
+// in your account: switch to that instead of asking to convert
+async function useCloudCopy(){
+  if(!(S.vc&&S.vc.id)||S.cloudTried===S.pid)return false;S.cloudTried=S.pid;const pid=S.pid;
+  $('saved').textContent='Loading the saved copy of your clip…';
+  try{const r=await fetch(blobURL(S.vc.id));if(!r.ok)throw 0;let b=await r.blob();if(!b.size||S.pid!==pid)throw 0;
+    b=new File([b],cleanName(S.vname||'clip')+'.mp4',{type:'video/mp4'});idbPut('videos',pid,b);
+    $('conv').hidden=true;setVideo(b);$('saved').textContent='';return true}
+  catch(e){$('saved').textContent='';return false}
+}
+const noPlay=()=>{if(S.src&&!S.converting&&!$('editor').hidden){if(S.vc&&S.vc.id&&S.cloudTried!==S.pid){useCloudCopy().then(ok=>{if(!ok)showConverter()});return}showConverter();return}const e=$('err');e.hidden=false;e.textContent="This browser can't show the picture in this clip. iPhones record in HEVC (High Efficiency), which Chrome and the Claude desktop app often can't decode. Open this page in Safari, or use an H.264 copy of the clip. For future clips: iPhone Settings → Camera → Formats → Most Compatible."};
 vid.addEventListener('loadedmetadata',()=>{scrub.max=vid.duration||1;if(badImpact()){const n=$('s1auto');if(n){n.className='st';n.textContent='The impact on this clip was from a part of the video that was cut away, so it’s been cleared. Your ball taps and landing are kept. Tap Find it for me, or scrub to impact and tap the ball.'}autosave(true)}setTimeout(ui,0);if(!vid.videoWidth){noPlay();return}size();ui()});
 vid.addEventListener('loadeddata',()=>{if(!vid.videoWidth)noPlay()});
-vid.addEventListener('error',noPlay);
+// only a real 'this format can't be played' counts; an aborted or swapped-out load is not a reason to convert
+vid.addEventListener('error',()=>{const er=vid.error;if(!er||er.code===1||er.code===2)return;if(vid.currentSrc&&S.url&&vid.currentSrc!==S.url)return;noPlay()});
+// and if the picture does come through, never leave the convert screen up
+const playsFine=()=>{if(vid.videoWidth&&!$('conv').hidden&&!S.converting){$('conv').hidden=true;$('stage').hidden=false;ui()}};
+vid.addEventListener('loadeddata',playsFine);vid.addEventListener('playing',playsFine);
 
 function size(){
   if(!vid.videoWidth)return;
