@@ -34,7 +34,9 @@ tell him what changed and how to see it.
 - **The line comes from a real ball flight** (`flySim`, `flyFit`, `fly`, `lineAt`): launch, drag, backspin lift, sidespin and
   a phone camera behind the ball, fitted to the seen or tapped points and the landing. Shape and pace come from the same
   physics.
-  - A small smooth nudge puts the tip on the points and lands it exactly on Lands.
+  - Shape and timing are separate. The path is the flight plus one gentle bend (finer bends only with 8+ points), so it is
+    always a clean curve that ends exactly on Lands. Jitter in the points only shifts *when* the tip arrives. Never bend
+    the line through every dot: that gave visible corners and flat pieces (Andrew spotted it).
   - After the last seen point the tip keeps a minimum pace (`PACE`, eased in over `PACE_IN` seconds), because a real ball
     seen from behind all but stops on screen at the top.
   - Sliders and line drags are added on top as the difference between the edited curve and `S.fit`.
@@ -93,7 +95,7 @@ There is no test suite in this repo. The Playwright scripts and test clips are i
   The scripts expect port 8772. Their file paths point at the old chat workspace (`/tmp/tapp`, `/home/claude/...`),
   so adjust them first.
 - `node scripts/app-tests/pace.mjs path/to/index.html` scores the line on every clip in seconds, no browser needed: tip
-  distance from the seen ball, stutters, stalls, and going backwards off the ball. Run it before and after any line change.
+  distance from the seen ball, corners, wiggles, stutters, stalls, and going backwards off the ball. Run it before and after any line change.
 - `python3 scripts/app-tests/run.py WORKDIR wiz taps hover ...` sets up the hooks, clips and paths and runs the browser
   tests three at a time. `look` saves pictures of the finished line.
 - Key checks:
@@ -108,6 +110,7 @@ There is no test suite in this repo. The Playwright scripts and test clips are i
 - Run `node --check` on the extracted script after every edit.
 
 ## Open items
+- **Pointed peak:** on very narrow flights seen from behind (IMG_8081_38) the top of the line can still look pointed.
 - **Courses:** add real scorecards for more courses as he plays them; send him a scorecard photo to confirm when
   unsure. Some map holes are drawn short, e.g. Trophy Lake #10.
 - **Training data:** add more clips (Home Course, Walter Hall), label ball flight frame by frame, then train a small

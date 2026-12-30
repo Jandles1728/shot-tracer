@@ -1026,14 +1026,18 @@ const DRAG=.0047,
   // ball speed (m/s), launch angle, direction, backspin lift, sidespin, horizon height, camera height (m), true strike time (s)
   FL0=[62,.27,0,.0042,0,.5,1.4,0],FLS=[14,.13,.2,.0018,.0012,.09,.4,.02],FLA=[5,.03,-.9,0,-.006,.2,.4,-.06],FLB=[90,1.05,.9,.009,.006,.75,3,.06];
 function flySim(p,P,T,f,ar,n){
-  const [v0,th,ph,cl,cs,hy,hc,t0]=p,z0=clamp(f*hc/Math.max(.05,P.y-hy),1.2,12),h=(T-t0)/n,o=[];
+  const [v0,th,ph,cl,cs,hy,hc,t0]=p,z0=clamp(f*hc/Math.max(.05,P.y-hy),1.2,12),D=T-t0,o=[],tk=[];
   let x=(P.x-.5)*ar*z0/f,y=-(P.y-hy)*z0/f,z=z0,a=v0*Math.cos(th)*Math.sin(ph),b=v0*Math.sin(th),c=v0*Math.cos(th)*Math.cos(ph);
   const acc=(a,b,c)=>{const v=Math.hypot(a,b,c),q=Math.hypot(a,c)||1e-6;return [-DRAG*v*a-cl*v*b*a/q+cs*v*c,-9.81-DRAG*v*b+cl*v*q,-DRAG*v*c-cl*v*b*c/q-cs*v*a]};
-  const put=()=>o.push([.5+f*x/z/ar,hy-f*y/z]);put();
-  for(let i=0;i<n;i++){const k=acc(a,b,c),ma=a+k[0]*h/2,mb=b+k[1]*h/2,mc=c+k[2]*h/2,m=acc(ma,mb,mc);
-    x+=ma*h;y+=mb*h;z=Math.max(.5,z+mc*h);a+=m[0]*h;b+=m[1]*h;c+=m[2]*h;put()}
+  // place and speed on screen; short steps at the start, where the ball crosses most of the picture
+  const put=()=>o.push([.5+f*x/z/ar,hy-f*y/z,f*(a*z-x*c)/z/z/ar,-f*(b*z-y*c)/z/z]);put();tk.push(0);
+  for(let i=0;i<n;i++){const t=D*((i+1)/n)**2,h=t-tk[i],k=acc(a,b,c),ma=a+k[0]*h/2,mb=b+k[1]*h/2,mc=c+k[2]*h/2,m=acc(ma,mb,mc);
+    x+=ma*h;y+=mb*h;z=Math.max(.5,z+mc*h);a+=m[0]*h;b+=m[1]*h;c+=m[2]*h;tk.push(t);put()}
+  // curved between steps, never straight pieces
+  const pos=t=>{t=clamp(t,0,D);const i=Math.min(n-1,Math.floor(Math.sqrt(t/D)*n)),h=tk[i+1]-tk[i],q=clamp((t-tk[i])/h,0,1),A=o[i],B=o[i+1];return [hseg(q,A[0],B[0],A[2]*h,B[2]*h),hseg(q,A[1],B[1],A[3]*h,B[3]*h)]};
   // the strike falls between two frames: slide that small difference in over the first moments
-  return {top:Math.min(...o.map(q=>q[1])),at:t=>{const e=Math.max(0,1-t/.12),u=clamp((t+t0*(e*e-1))/h,0,n),i=Math.min(n-1,Math.floor(u)),w=u-i;return [o[i][0]+(o[i+1][0]-o[i][0])*w,o[i][1]+(o[i+1][1]-o[i][1])*w]}};
+  const own=t=>{const e=Math.max(0,1-t/.12);return clamp(t+t0*(e*e-1),0,D)};
+  return {D,pos,own,top:Math.min(...o.map(q=>q[1])),at:t=>pos(own(t))};
 }
 function linSolve(A,b){const n=b.length;for(let i=0;i<n;i++){let m=i;for(let j=i+1;j<n;j++)if(Math.abs(A[j][i])>Math.abs(A[m][i]))m=j;[A[i],A[m]]=[A[m],A[i]];[b[i],b[m]]=[b[m],b[i]];
     for(let j=i+1;j<n;j++){const k=A[j][i]/A[i][i];if(!k)continue;for(let c=i;c<n;c++)A[j][c]-=k*A[i][c];b[j]-=k*b[i]}}
@@ -1061,29 +1065,49 @@ function flyFit(){
   // Peak height: aim higher or lower while staying on the ball where it was seen
   if(Math.abs(S.height-.7)>.01){aim=flySim(best.p,P,T,f,ar,60).top-(S.height-.7)*.8;best=descend(best.p)}
   const s=flySim(best.p,P,T,f,ar,120);
-  // what's left over (lens, wind, a tap a few pixels out) goes in as one gentle, smooth nudge that also lands it exactly
-  const M=60,tm=i=>T*Math.pow(i/M,1.5),A=[...Array(M+1)].map(()=>Array(M+1).fill(0)),bx=Array(M+1).fill(0),by=Array(M+1).fill(0);
-  const add=(ix,w,rx,ry)=>{for(const [i,a] of ix){for(const [j,b] of ix)A[i][j]+=w*a*b;bx[i]+=w*a*rx;by[i]+=w*a*ry}};
+  // Shape and timing are kept apart. The path is the flight plus one gentle bend (so it is always a clean curve and lands
+  // exactly on Lands); small jitter in the points only changes when the tip gets there, never the shape of the line.
+  const Q=400,sT=i=>s.D*(i/Q)**2,B=[],L=[0];for(let i=0;i<=Q;i++){const q=s.pos(sT(i));B.push(q);if(i)L.push(L[i-1]+Math.hypot((q[0]-B[i-1][0])*ar,q[1]-B[i-1][1]))}
+  const len=L[Q]||1,find=(X,v)=>{let lo=0,hi=X.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(X[m]<=v)lo=m;else hi=m}return lo+clamp((v-X[lo])/((X[hi]-X[lo])||1),0,1)};
+  // two broad bends, plus three finer ones that need many points to agree before they show
+  const W=a=>{const x=2*a-1,k=4*a*(1-a);return [k*(1-a),k*a,k*(5*x*x-1)/2,k*(7*x*x*x-3*x)/2,k*(21*x**4-14*x*x+1)/4]},NB=5,e0=[E.x-B[Q][0],E.y-B[Q][1]];let cx=Array(NB).fill(0),cy=Array(NB).fill(0);
+  const bend=a=>{const w=W(a),z=a**3;let x=e0[0]*z,y=e0[1]*z;for(let k=0;k<NB;k++){x+=w[k]*cx[k];y+=w[k]*cy[k]}return [x,y]};
+  const path=a=>{const q=s.pos(sT(find(L,a*len))),d=bend(a);return [q[0]+d[0],q[1]+d[1]]};
+  const arcAt=t=>{const u=Math.sqrt(s.own(t)/s.D)*Q,i=Math.min(Q-1,Math.floor(u));return (L[i]+(L[i+1]-L[i])*(u-i))/len};
+  const good=pts.filter(q=>{const g=s.at(q.t);return q.m||Math.hypot((q.x-g[0])*ar,q.y-g[1])<.1});
+  for(let it=0;it<BEND_N&&good.length;it++){
+    const C=B.map((q,i)=>{const d=bend(L[i]/len);return [q[0]+d[0],q[1]+d[1]]});let from=0;
+    for(const q of good){const a0=arcAt(q.t);let bi=from,bd=1e9;for(let i=from;i<=Q;i++){const d=((C[i][0]-q.x)*ar)**2+(C[i][1]-q.y)**2+.02*((L[i]/len-a0)*len)**2;if(d<bd){bd=d;bi=i}}
+      // between table entries
+      let a=L[bi]/len;if(bi>0&&bi<Q){const u=C[bi-1],v=C[bi+1],dx=(v[0]-u[0])*ar,dy=v[1]-u[1],l=dx*dx+dy*dy;if(l>0){const w=clamp((((q.x-u[0])*ar)*dx+(q.y-u[1])*dy)/l,0,1);a=(L[bi-1]+(L[bi+1]-L[bi-1])*w)/len}}
+      q.a=a;from=bi}
+    if(it===BEND_N-1)break;
+    const A=cx.map(()=>Array(NB).fill(0)),bx=Array(NB).fill(0),by=Array(NB).fill(0);
+    for(const q of good){const w=W(q.a),z=q.a**3,g=s.pos(sT(find(L,q.a*len))),rx=q.x-g[0]-e0[0]*z,ry=q.y-g[1]-e0[1]*z;const v=q.m?1:.4;for(let i=0;i<NB;i++){bx[i]+=v*w[i]*rx;by[i]+=v*w[i]*ry;for(let j=0;j<NB;j++)A[i][j]+=v*w[i]*w[j]}}
+    for(let i=0;i<NB;i++)A[i][i]+=i<2?BEND_K:good.length<8?9:BEND_F;
+    cx=linSolve(A.map(a=>a.slice()),bx);cy=linSolve(A,by);
+  }
+  // timing: how far along the path the tip is; the points pull it early or late, smoothly
+  const M=60,tm=i=>T*Math.pow(i/M,1.5),A=[...Array(M+1)].map(()=>Array(M+1).fill(0)),bb=Array(M+1).fill(0);
+  const add=(ix,w,r)=>{for(const [i,a] of ix){for(const [j,b] of ix)A[i][j]+=w*a*b;bb[i]+=w*a*r}};
   const node=t=>{const u=clamp(Math.pow(t/T,1/1.5)*M,0,M),i=Math.min(M-1,Math.floor(u)),w=clamp((t-tm(i))/(tm(i+1)-tm(i)),0,1);return [[i,1-w],[i+1,w]]};
-  for(const q of pts){const g=s.at(q.t),rx=q.x-g[0],ry=q.y-g[1];if(!q.m&&Math.hypot(rx*ar,ry)>.1)continue;add(node(q.t),q.m?1:.4,rx,ry)}
-  const g=s.at(T);add([[0,1]],1e4,0,0);add([[M,1]],1e4,E.x-g[0],E.y-g[1]);
-  for(let i=1;i<M;i++){const a=tm(i)-tm(i-1),b=tm(i+1)-tm(i),h=(a+b)/2;add([[i-1,1/(a*h)],[i,-(1/a+1/b)/h],[i+1,1/(b*h)]],NUDGE_K*h*Math.min(1,(tm(i)/.8)**3),0,0);add([[i,1]],.02*h,0,0)}
-  const cx=linSolve(A.map(a=>a.slice()),bx),cy=linSolve(A,by);
-  const nud=t=>{const [[i,a],[j,b]]=node(t);return [cx[i]*a+cx[j]*b,cy[i]*a+cy[j]*b]};
-  // up to the first point the nudge grows with the distance flown, so the line leaves straight off the ball
-  const t1=pts[0].t,n1=nud(t1),o0=s.at(0),far=q=>Math.hypot((q[0]-o0[0])*ar,q[1]-o0[1]),f1=far(s.at(t1))||1;
-  const raw=t=>{const q=s.at(t);if(t<t1){const w=Math.min(1,far(q)/f1);return [q[0]+n1[0]*w,q[1]+n1[1]*w]}const n=nud(t);return [q[0]+n[0],q[1]+n[1]]};
+  for(const q of good)add(node(q.t),q.m?1:.4,q.a-arcAt(q.t));
+  add([[0,1]],1e4,0);add([[M,1]],1e4,0);
+  for(let i=1;i<M;i++){const a=tm(i)-tm(i-1),b=tm(i+1)-tm(i),h=(a+b)/2;add([[i-1,1/(a*h)],[i,-(1/a+1/b)/h],[i+1,1/(b*h)]],NUDGE_K*h*Math.min(1,(tm(i)/.8)**3),0);add([[i,1]],.02*h,0)}
+  const cs=linSolve(A,bb),nud=t=>{const [[i,a],[j,b]]=node(t);return cs[i]*a+cs[j]*b},t1=pts[0].t,g1=arcAt(t1)||1,n1=Math.max(-.9*g1,nud(t1));
+  const R=600,rT=i=>T*(i/R)**2,far=[0];let g0=0;for(let i=1;i<=R;i++){const t=rT(i),g=arcAt(t);// never slower than a share of the real flight's own pace, so it can't stop and jump
+    far.push(Math.min(1-SLOW*(1-g),Math.max(far[i-1]+SLOW*(g-g0),t<t1?g*(1+n1/g1):g+nud(t))));g0=g}far[R]=1;
+  const go=t=>{const u=Math.sqrt(clamp(t/T,0,1))*R,i=Math.min(R-1,Math.floor(u));return far[i]+(far[i+1]-far[i])*(u-i)};
   // From behind, a real ball all but stops on screen at the top. Where nobody saw it, keep the tip moving: same path, a
   // minimum pace that eases in, and the same landing time.
-  const N=300,t0=pts[pts.length-1].t;if(t0>T*.93)return {p:best.p,at:raw};
-  const h=(T-t0)/N,L=[0];let q0=raw(t0);for(let i=1;i<=N;i++){const q=raw(t0+i*h);L.push(L[i-1]+Math.hypot((q[0]-q0[0])*ar,q[1]-q0[1]));q0=q}
-  const i1=Math.min(N>>1,Math.max(0,Math.round((.12*T-t0)/h))),ramp=i=>{const u=Math.min(1,i*h/PACE_IN);return u*u*(3-2*u)},low=PACE*(L[N]-L[i1])/(N-i1),d=[];let sum=0,sr=0;
-  for(let i=0;i<N;i++){const v=Math.hypot(L[i+1]-L[i],low*ramp(i));d.push(v);sum+=v;sr+=v*ramp(i)}
-  const k=1-(sum-L[N])/sr,A2=[0];for(let i=0;i<N;i++)A2.push(A2[i]+d[i]*(1+(k-1)*ramp(i)));
-  const when=[];let j=0;for(let i=0;i<=N;i++){while(j<N-1&&L[j+1]<A2[i])j++;when.push(t0+h*(j+clamp((A2[i]-L[j])/((L[j+1]-L[j])||1),0,1)))}
-  return {p:best.p,at:t=>{if(t<=t0)return raw(t);const u=clamp((t-t0)/h,0,N),i=Math.min(N-1,Math.floor(u));return raw(when[i]+(when[i+1]-when[i])*(u-i))}};
+  const N=300,t0=pts[pts.length-1].t;if(t0>T*.93)return {p:best.p,at:t=>path(go(t))};
+  const h=(T-t0)/N,F=[];for(let i=0;i<=N;i++)F.push(go(t0+i*h));
+  const i1=Math.min(N>>1,Math.max(0,Math.round((.12*T-t0)/h))),ramp=i=>{const u=Math.min(1,i*h/PACE_IN);return u*u*(3-2*u)},low=PACE*(1-F[i1])/(N-i1),d=[];let sum=0,sr=0;
+  for(let i=0;i<N;i++){const v=Math.hypot(F[i+1]-F[i],low*ramp(i));d.push(v);sum+=v;sr+=v*ramp(i)}
+  const k=1-(sum-(1-F[0]))/sr,A2=[F[0]];for(let i=0;i<N;i++)A2.push(A2[i]+d[i]*(1+(k-1)*ramp(i)));
+  return {p:best.p,at:t=>{if(t<=t0)return path(go(t));const u=clamp((t-t0)/h,0,N),i=Math.min(N-1,Math.floor(u));return path(A2[i]+(A2[i+1]-A2[i])*(u-i))}};
 }
-const NUDGE_K=.002,PACE=.8,PACE_IN=.5;
+const NUDGE_K=.012,BEND_N=6,SLOW=.4,BEND_K=.004,BEND_F=.2,PACE=.8,PACE_IN=.5;
 // the worked-out flight for the current ball, landing and points (kept until one of them changes); null = use the plain curve
 function fly(){
   if(!(S.follow&&S.fit&&S.ball&&S.land&&S.trail.length>=2&&S.impact!=null))return null;
@@ -1101,7 +1125,7 @@ function flight(t,W,H){
   const F=fly();if(F){
     const K=curveK(),p=clamp((t-S.impact)/S.hang,0,1),ar=AR(),N=240,pt=[],L=[0],out=[];
     for(let i=0;i<=N;i++){const q=lineAt(K,p*Math.pow(i/N,1.7),F);pt.push(q);if(i)L.push(L[i-1]+Math.hypot((q.x-pt[i-1].x)*ar,q.y-pt[i-1].y))}
-    const n=120;let j=0;for(let i=0;i<=n;i++){const d=L[N]*i/n;while(j<N-1&&L[j+1]<d)j++;const w=clamp((d-L[j])/((L[j+1]-L[j])||1),0,1);out.push([(pt[j].x+(pt[j+1].x-pt[j].x)*w)*W,(pt[j].y+(pt[j+1].y-pt[j].y)*w)*H])}
+    const n=240;let j=0;for(let i=0;i<=n;i++){const d=L[N]*i/n;while(j<N-1&&L[j+1]<d)j++;const w=clamp((d-L[j])/((L[j+1]-L[j])||1),0,1);out.push([(pt[j].x+(pt[j+1].x-pt[j].x)*w)*W,(pt[j].y+(pt[j+1].y-pt[j].y)*w)*H])}
     return out;
   }
   const out=[],K=curveK(),L=arcTab(K),u=progress(t,L,K),n=Math.max(2,Math.ceil(120*u));
