@@ -31,10 +31,18 @@ tell him what changed and how to see it.
 - **Seven-step wizard:** Trim → Impact → Landing → Ball flight → Fine-tune → Extras → Finish (`buildWizard`, `wGo`).
   - Trim has the course, tee and hole pickers.
   - Landing has the hole map and the "Approach shot" switch.
-- **The line** is a cubic Bézier `K={P,C1,C2,E}` from the ball at impact to the landing spot.
+- **The line comes from a real ball flight** (`flySim`, `flyFit`, `fly`, `lineAt`): launch, drag, backspin lift, sidespin and
+  a phone camera behind the ball, fitted to the seen or tapped points and the landing. Shape and pace come from the same
+  physics.
+  - A small smooth nudge puts the tip on the points and lands it exactly on Lands.
+  - After the last seen point the tip keeps a minimum pace (`PACE`, eased in over `PACE_IN` seconds), because a real ball
+    seen from behind all but stops on screen at the top.
+  - Sliders and line drags are added on top as the difference between the edited curve and `S.fit`.
+  - The Bézier and timing spline below are the fallback: no tracked points, Follow off, or the fit fails.
+- **The fallback line** is a cubic Bézier `K={P,C1,C2,E}` from the ball at impact to the landing spot.
   - `applyFit` fits it to the tracked or tapped ball points (Nelder–Mead), and handles a ball that left through the top
     (`exitTop`) or was still climbing (`rising`).
-- **Timing:** `timeFit` maps each tracked or tapped point to how far along the line it is, then `monoSpline`, then
+- **Fallback timing:** `timeFit` maps each tracked or tapped point to how far along the line it is, then `monoSpline`, then
   `keepMoving`, which gives the tip a minimum pace after the last seen point.
   - `progress` and `flight` draw the line and the moving tip.
 - **Ball tracking:** `detect` scans frame by frame, with a slow 0.12x replay pass when frames were skipped. It accepts
@@ -60,7 +68,6 @@ tell him what changed and how to see it.
   - Never pause, hover, jump or take a sharp turn.
   - After the last seen point, carry on in the ball's direction; don't bend straight to the landing spot.
   - Taps all the way to landing must be used (that was a bug).
-  - Longer term: model the whole flight physically (launch, drag, perspective) instead of a curve plus a timing spline.
 - Hand taps beat the AI. Keep his taps when he re-marks the impact.
 - The trim start/end is the export range. Any clip length is fine.
 - Scorecard overlay: shot 1 fades in, later shots stay solid, the last shot of the hole fades out. Course, hole,
@@ -83,6 +90,10 @@ There is no test suite in this repo. The Playwright scripts and test clips are i
   `window.T={S,ui,wGo,curveK,b3,flight,applyFit,setApex,detect,tapAt,vid,autosave,progress};`.
   The scripts expect port 8772. Their file paths point at the old chat workspace (`/tmp/tapp`, `/home/claude/...`),
   so adjust them first.
+- `node scripts/app-tests/pace.mjs path/to/index.html` scores the line on every clip in seconds, no browser needed: tip
+  distance from the seen ball, stutters, stalls, and going backwards off the ball. Run it before and after any line change.
+- `python3 scripts/app-tests/run.py WORKDIR wiz taps hover ...` sets up the hooks, clips and paths and runs the browser
+  tests three at a time. `look` saves pictures of the finished line.
 - Key checks:
   - `wiz.py`: full walkthrough and export.
   - `taps.py`: hand taps follow the ball (IMG_7915).
