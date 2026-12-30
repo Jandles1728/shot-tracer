@@ -68,6 +68,8 @@ tell him what changed and how to see it.
   - Never pause, hover, jump or take a sharp turn.
   - After the last seen point, carry on in the ball's direction; don't bend straight to the landing spot.
   - Taps all the way to landing must be used (that was a bug).
+- **Lands never moves by itself.** Reopening a project, updated course data or a new landing time must not move it; with
+  the map placing it, it follows only a change he makes to the hole or map (`mapSig`). Test: `landkeep.py`.
 - Hand taps beat the AI. Keep his taps when he re-marks the impact.
 - The trim start/end is the export range. Any clip length is fine.
 - Scorecard overlay: shot 1 fades in, later shots stay solid, the last shot of the hole fades out. Course, hole,

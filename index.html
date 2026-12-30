@@ -445,7 +445,7 @@ const newId=()=>'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,7
 const cleanName=n=>(n||'clip').replace(/\.[^.]+$/,'').replace(/[^\w\- ]+/g,'').trim()||'clip';
 function snapshot(){
   return {id:S.pid,name:S.name,created:S.created||Date.now(),videoName:S.vname||'',videoSize:S.vsize||0,thumb:S.thumb||'',exp:S.exp||null,conv:S.conv||null,vc:S.vc||null,trimmed:S.trimmed||null,
-    set:{impact:S.impact,ball:S.ball,land:S.land,apex:S.apex,trail:S.trail,tin:S.tin||0,tout:S.tout||0,trimSet:!!S.trimSet,landTimed:!!S.landTimed,ctrl:S.ctrl||null,dir:S.dir||0,bend:S.bend||0,hang:S.hang,color:S.color,width:S.width,fade:S.fade,tail:S.tail,height:S.height,follow:S.follow,style:S.style,label:S.label,card:{...S.card},map:{...S.map},ai:S.ai||null}};
+    set:{impact:S.impact,ball:S.ball,land:S.land,apex:S.apex,trail:S.trail,tin:S.tin||0,tout:S.tout||0,trimSet:!!S.trimSet,landTimed:!!S.landTimed,ctrl:S.ctrl||null,landBack:S.landBack||null,dir:S.dir||0,bend:S.bend||0,hang:S.hang,color:S.color,width:S.width,fade:S.fade,tail:S.tail,height:S.height,follow:S.follow,style:S.style,label:S.label,card:{...S.card},map:{...S.map},ai:S.ai||null}};
 }
 let lastJ='';
 async function autosave(force){
@@ -742,7 +742,7 @@ function setVideo(blob){
 async function newProject(f){
   if(!f)return;
   Object.assign(S,{conv:null,pid:newId(),created:Date.now(),name:cleanName(f.name),vname:f.name||'',vsize:f.size||0,thumb:'',exp:null,
-    impact:null,ball:null,apex:null,land:null,trail:[],ai:null,mode:'impact',trimSet:false,landTimed:false,tin:0,tout:0,ctrl:null,dir:0,bend:0,fit:null,sel:null,vc:null,cutA:null,cutB:null,trimmed:null});
+    impact:null,ball:null,apex:null,land:null,trail:[],ai:null,mode:'impact',trimSet:false,landTimed:false,tin:0,tout:0,ctrl:null,landBack:null,_mopen:false,_msig:null,dir:0,bend:0,fit:null,sel:null,vc:null,cutA:null,cutB:null,trimmed:null});
   // carry the scorecard on to the next shot until the hole is finished (a score entered); otherwise start clean
   {const prev=Object.values(lsAll()).filter(p=>p&&p.id!==S.pid&&p.set&&p.set.card).sort((a,b)=>(b.created||0)-(a.created||0))[0],pc=prev&&prev.set.card;
    if(pc&&pc.show&&pc.score==null){Object.assign(S.card,{course:pc.course,hole:pc.hole,player:pc.player||'',toPar:pc.toPar||'',pos:pc.pos||S.card.pos,when:pc.when||S.card.when,shot:Math.min(15,(pc.shot||1)+1),score:null,show:true});S.carried=true}
@@ -762,7 +762,7 @@ async function openProject(p){
   Object.assign(S,{trimmed:p.trimmed||null,cutA:null,cutB:null,vc:p.vc||null,conv:p.conv||null,pid:p.id,created:p.created,name:p.name||'Untitled',vname:p.videoName||'',vsize:p.videoSize||0,thumb:p.thumb||'',exp:p.exp||null,mode:null});
   const st=p.set||{};
   S.ctrl=null;S.sel=null;
-  S.dir=0;S.bend=0;
+  S.dir=0;S.bend=0;S.landBack=st.landBack||null;S._mopen=true;
   S.ai=null;for(const k of ['ctrl','dir','bend','impact','ball','land','apex','tin','tout','trimSet','landTimed','hang','color','width','fade','tail','height','follow','style','label','ai'])if(k in st)S[k]=st[k];
   S.trail=Array.isArray(st.trail)?st.trail:[];
   S.carried=false;if(st.card)Object.assign(S.card,st.card);
@@ -1887,7 +1887,7 @@ function extendLand(){
   S.land={x,y:old.y};setApex();applyFit();ui();return true;
 }
 $('extendBtn').onclick=()=>{if(extendLand()){$('s2st').className='st ok';$('s2st').textContent='The line now carries on the way the ball was heading and finishes past the edge of the frame. Tap Put Lands back to undo.'}};
-$('landBack').onclick=()=>{const b=S.landBack;if(!b)return;S.land=b.land;S.map.link=b.link;S.landBack=null;if(b.link)syncVideoLand(true);setApex();applyFit();$('s2st').textContent='';ui()};
+$('landBack').onclick=()=>{const b=S.landBack;if(!b)return;S.land=b.land;S.map.link=b.link;S.landBack=null;setApex();applyFit();$('s2st').textContent='';ui()};
 $('traceUndo').onclick=()=>{const man=S.trail.filter(q=>q.m);if(!man.length)return;const lastM=man[man.length-1];S.trail=S.trail.filter(q=>q!==lastM);if(!S.trail.some(q=>q.m))S.trail=[];vid.currentTime=lastM.t;setApex();applyFit();ui()};
 $('tapLand').onclick=()=>{S.mode=S.mode==='land'?null:'land';vid.pause();ui()};
 const ht=$('ht'),fol=$('follow');ht.value=S.height;fol.checked=S.follow;
@@ -2398,6 +2398,8 @@ function projectToVideo(n){
   let d=brg(vp)-yaw;while(d>Math.PI)d-=2*Math.PI;while(d<-Math.PI)d+=2*Math.PI;if(Math.abs(d)>1.2)return null;
   return {x:.5+f*Math.tan(d)/ar,y:yh+f*CAM_H/(Dp*Math.cos(d))};
 }
+// what you've chosen for the hole and the map; Lands follows the map only when one of these changes
+const mapSig=()=>{const m=S.map,c=S.card;return JSON.stringify([S.pid,c.course,c.hole,mShapeEff(),m.teeM,m.landM,m.teeD,m.land,m.carry,m.yds,m.par,m.tee,m.green,m.cal,m.appr])};
 function syncVideoLand(force){
   const m=S.map,st=$('mLinkSt');if(!m||!m.link){if(st)st.textContent='';return}
   if(!m.cal){if(st)st.textContent='Tap the green in the video first.';return}
@@ -2405,6 +2407,8 @@ function syncVideoLand(force){
   const q=projectToVideo(mapLand());if(!q){if(st)st.textContent='That spot is outside what the camera sees.';return}
   m._py=q.y;const ly=m.ly||0,off=q.x<0||q.x>1||q.y<0||q.y>1,nq={x:clamp(q.x,0,1),y:clamp(q.y+ly,0,1)};
   if(st)st.textContent=off?'The landing is out of the camera’s view, so the line ends at the edge of the frame.':'The map sets where it lands. Drag the yellow Lands up or down to match the height of the ground there (for uphill or downhill landings).'+(Math.abs(ly)>.002?' Height adjusted.':'');const lr=$('mLyRow');if(lr)lr.hidden=!(Math.abs(ly)>.002);
+  // opening a saved project, a change of landing time or updated course data must not move a landing you already have
+  const sg=mapSig(),same=S._msig===sg||S._mopen;S._msig=sg;S._mopen=false;if(!force&&S.land&&same)return;
   if(!force&&S.land&&Math.abs(S.land.x-nq.x)<.002&&Math.abs(S.land.y-nq.y)<.002)return;
   const keep=S.ctrl;S.land=nq;setApex();applyFit();if(keep)S.ctrl=keep;
 }
