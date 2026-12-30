@@ -340,6 +340,10 @@ details.wmap summary{font-weight:600;cursor:pointer;min-height:32px;display:flex
     <h3>Hole map</h3>
     <label class="f chk"><input type="checkbox" id="mShow"> Show the hole map on the video</label>
     <p class="st" style="margin-top:4px;font-weight:500">A small map in the corner. The shot draws on it as the ball flies, then shows how far it went and what's left to the middle of the green, or to a front or back pin.</p>
+    <span id="tCrsRow" style="display:block">
+      <label class="f" for="tCrsBtn">Course</label><button id="tCrsBtn" class="crsPick" type="button"></button>
+      <span class="trio two" style="margin-top:6px"><span><label class="f" for="tTeeSet">Tee</label><select id="tTeeSet"></select></span><span><label class="f" for="tHole">Hole</label><select id="tHole"></select></span></span>
+    </span>
     <span id="mCrsRow" style="display:block">
       <label class="f" for="mCrsBtn">Course</label><select id="mCourse" hidden></select><button id="mCrsBtn" class="crsPick" type="button"></button>
       <span class="trio two" style="margin-top:6px"><span><label class="f" for="mTeeSet">Tee</label><select id="mTeeSet"></select></span><span><label class="f" for="mHole">Hole</label><select id="mHole"></select></span></span>
@@ -365,6 +369,7 @@ details.wmap summary{font-weight:600;cursor:pointer;min-height:32px;display:flex
     <label class="f">Where it landed</label>
     <canvas id="mEd" width="300" height="420" style="width:100%;max-width:300px;border-radius:10px;touch-action:none;display:block;background:#1d4a24"></canvas>
     <p class="st" id="mInfo" style="margin-top:6px"></p>
+    <label class="f chk" style="margin-top:8px"><input type="checkbox" id="mAppr"> Approach shot (not from the tee)</label>
     <div class="row" style="margin-top:6px"><button id="mTee">Set tee</button><button id="mTee0">Reset tee</button><button id="mAuto">Reset landing</button></div>
     <label class="f chk" style="margin-top:12px"><input type="checkbox" id="mLink"> Put the video's landing spot where the map says</label>
     <div id="mLinkRow" hidden>
@@ -1828,11 +1833,11 @@ function teesFor(id){{const b=SAVED[id]&&(SAVED[id].osmId||id);if(b&&SAVED[b]&&S
   const order=['Dynamite','Black','Tips','Back','Gold','Blue','Middle','White','Green','Silver','Red','Forward'];const r=all.filter(c=>c.name===co.name);
   const tot=c=>(c.yds||[]).reduce((x,y)=>x+(y||0),0);if(r.some(c=>c.osm))return r.sort((a,b)=>tot(b)-tot(a));// map courses: longest tees first
   return r.sort((a,b)=>{const ia=order.indexOf(a.tee),ib=order.indexOf(b.tee);return (ia<0?99:ia)-(ib<0?99:ib)})}
-function mirrorCourse(){const mc=$('mCourse'),mh=$('mHole');if(!mc)return;mc.innerHTML=courseSel.innerHTML;mc.value=courseSel.value;mh.innerHTML=holeSel.innerHTML;mh.value=holeSel.value;
+function mirrorCourse(){const mc=$('mCourse'),mh=$('mHole');if(!mc)return;mc.innerHTML=courseSel.innerHTML;mc.value=courseSel.value;for(const h of [mh,$('tHole')]){if(!h)continue;h.innerHTML=holeSel.innerHTML;h.value=holeSel.value}
   const co=getCourse(C.course),nm=co?co.name:'Choose a course';
-  for(const ts of [$('teeSel'),$('mTeeSet')]){if(!ts)continue;ts.innerHTML='';const sets=teesFor(C.course);
+  for(const ts of [$('teeSel'),$('mTeeSet'),$('tTeeSet')]){if(!ts)continue;ts.innerHTML='';const sets=teesFor(C.course);
     for(const t of sets){const o=document.createElement('option');o.value=t.id;o.textContent=t.tee||'Map yardage';ts.append(o)}
-    ts.value=C.course;ts.disabled=sets.length<2;ts.onchange=()=>{C.course=ts.value;courseList();cardSave()}}for(const b of [$('crsBtn'),$('mCrsBtn')]){if(!b)continue;b.innerHTML='';const sp=document.createElement('span');sp.textContent=nm;const i=document.createElement('i');i.textContent='Change';b.append(sp,i);b.onclick=()=>openCourseDlg()}}
+    ts.value=C.course;ts.disabled=sets.length<2;ts.onchange=()=>{C.course=ts.value;courseList();cardSave()}}for(const b of [$('crsBtn'),$('mCrsBtn'),$('tCrsBtn')]){if(!b)continue;b.innerHTML='';const sp=document.createElement('span');sp.textContent=nm;const i=document.createElement('i');i.textContent='Change';b.append(sp,i);b.onclick=()=>openCourseDlg()}}
 const cardSave=()=>{if(typeof mapUI==='function')setTimeout(mapUI,0);cardUI();savePrefs()};
 courseSel.onchange=()=>{
   if(courseSel.value==='__new'){courseSel.value=C.course;mirrorCourse();openCourseDlg();return}
@@ -1842,6 +1847,7 @@ $('cShow').onchange=()=>{C.show=$('cShow').checked;cardSave()};
 holeSel.onchange=()=>{C.hole=+holeSel.value;C.score=null;C.shot=1;cardSave()};
 $('mCourse').onchange=()=>{courseSel.value=$('mCourse').value;courseSel.onchange();if(C.course!==$('mCourse').value)mirrorCourse()};
 $('mHole').onchange=()=>{holeSel.value=$('mHole').value;holeSel.onchange()};
+$('tHole').onchange=()=>{holeSel.value=$('tHole').value;holeSel.onchange()};
 $('par').onchange=()=>{const v=parseInt($('par').value);if(v>=3&&v<=6){editCourse(C.course).par[C.hole-1]=v;saveCourses()}cardSave()};
 $('yds').onchange=()=>{const v=parseInt($('yds').value);editCourse(C.course).yds[C.hole-1]=v>0?v:null;saveCourses();cardSave()};
 $('sMinus').onclick=()=>{const p=getCourse(C.course).par[C.hole-1]||4;C.score=C.score==null?p:Math.max(1,C.score-1);cardSave()};
@@ -2225,8 +2231,8 @@ function mapUI(){const m=S.map;if(!m)return;
   $('mOsmOpt').hidden=!osmFor();$('mOsmNote').hidden=mShapeEff()!=='osm';$('mShow').checked=!!m.show;$('mShape').value=mShapeEff();$('mPos').value=m.pos||'auto';$('mPicRow').hidden=m.shape!=='pic';
   const h=holeInfo();$('mYds').value=m.yds||'';$('mYds').placeholder=h.yds;$('mPar').value=m.par||'';$('mPar').placeholder=h.par;
   document.querySelectorAll('#mPin button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===(m.pin||'mid')));const st=mapStats();$('mCarry').value=m.carry||'';$('mCarry').placeholder=st.carry;
-  $('mInfo').textContent=mMode==='tee'?'Press the spot on the map where you teed off.':mMode==='green'?'Tap the middle of the green.':(m.shape==='pic'&&!mapImg.img)?'':`Lands ${st.carry} yds out, ${st.pin} yds to the ${({front:'front pin',mid:'middle of the green',back:'back pin'})[m.pin||'mid']}. Tap the map to move it.`;
-  $('mTee').classList.toggle('go',mMode==='tee');$('mGreen').classList.toggle('go',mMode==='green');
+  $('mInfo').textContent=mMode==='tee'?(S.map.appr?'Press the spot on the map where you hit this shot from.':'Press the spot on the map where you teed off.'):mMode==='green'?'Tap the middle of the green.':(m.shape==='pic'&&!mapImg.img)?'':`Lands ${st.carry} yds out, ${st.pin} yds to the ${({front:'front pin',mid:'middle of the green',back:'back pin'})[m.pin||'mid']}. Tap the map to move it.`;
+  $('mTee').classList.toggle('go',mMode==='tee');$('mAppr').checked=!!S.map.appr;$('mTee').textContent=S.map.appr?'Set where you hit from':'Set tee';$('mTee0').textContent=S.map.appr?'Back to the tee':'Reset tee';$('mGreen').classList.toggle('go',mMode==='green');
   $('mLink').checked=!!m.link;$('mLinkRow').hidden=!m.link;$('mCal').textContent=S.mode==='mapcal'?'Cancel':(m.cal?'Green marked ✓ · Change':'Tap the green in the video');
   if(typeof syncVideoLand==='function'&&m.link)syncVideoLand(false);
   const shE=mShapeEff();$('mAuto').hidden=!(shE==='osm'?osmLand():m.land)&&!m.carry;
@@ -2241,8 +2247,13 @@ $('mPar').oninput=()=>{const v=parseInt($('mPar').value);S.map.par=v>=3&&v<=6?v:
 document.querySelectorAll('#mPin button').forEach(b=>b.onclick=()=>{S.map.pin=b.dataset.p;mapChanged()});
 $('mCarry').onchange=()=>{const v=parseInt($('mCarry').value);S.map.carry=v>=10?v:null;S.map.land=null;mapChanged()};
 $('mAuto').onclick=()=>{S.map.land=null;S.map.landM=null;S.map.carry=null;mapChanged()};
-$('mTee0').onclick=()=>{const sh=mShapeEff();if(sh==='osm')S.map.teeM=null;else if(sh==='pic'){S.map.tee=null;mMode='tee'}else S.map.teeD=null;mapChanged()};
+$('mTee0').onclick=()=>{const sh=mShapeEff();if(sh==='osm')S.map.teeM=null;else if(sh==='pic'){S.map.tee=null;mMode='tee'}else S.map.teeD=null;S.map.appr=false;mapChanged()};
 $('mTee').onclick=()=>{mMode=mMode==='tee'?null:'tee';mapUI()};
+// approach shot: the shot starts out on the hole, so ask where it was hit from (the line on the map starts there)
+$('mAppr').onchange=()=>{S.map.appr=$('mAppr').checked;const sh=mShapeEff();
+  if(S.map.appr){mMode='tee';const d=document.querySelector('details.wmap');if(d)d.open=true}
+  else{mMode=null;if(sh==='osm')S.map.teeM=null;else if(sh!=='pic')S.map.teeD=null}
+  mapChanged()};
 $('mGreen').onclick=()=>{mMode=mMode==='green'?null:'green';mapUI()};
 $('mPicBtn').onclick=()=>$('mPic').click();
 $('mPic').onchange=async()=>{const f=$('mPic').files[0];$('mPic').value='';if(!f)return;
@@ -2307,7 +2318,7 @@ function buildWizard(){
   // gather everything first, while it's still where it started
   const R={s0:$('s0'),s1:$('s1'),s4:$('s4'),s5:$('s5'),s2:$('s2'),s3:$('s3'),s6:$('s6'),
     landIntro:$('s2').querySelector('p'),landRow:$('tapLand').parentNode,s2l:$('s2l'),landTrow:$('landTrow'),
-    mapTrio1:$('mShape').closest('.trio'),mPicRow:$('mPicRow'),mOsmNote:$('mOsmNote'),mapTrio2:$('mYds').closest('.trio'),mEdLab:$('mEd').previousElementSibling,mEd:$('mEd'),mInfo:$('mInfo'),mTeeRow:$('mTee').parentNode,mLinkLab:$('mLink').closest('label'),mLinkRow:$('mLinkRow'),
+    mApprLab:$('mAppr').closest('label'),mapTrio1:$('mShape').closest('.trio'),mPicRow:$('mPicRow'),mOsmNote:$('mOsmNote'),mapTrio2:$('mYds').closest('.trio'),mEdLab:$('mEd').previousElementSibling,mEd:$('mEd'),mInfo:$('mInfo'),mTeeRow:$('mTee').parentNode,mLinkLab:$('mLink').closest('label'),mLinkRow:$('mLinkRow'),
     mShowLab:$('mShow').closest('label'),mPosLab:$('mPos').previousElementSibling,mPos:$('mPos'),
     detRow:$('detRow'),s2st:$('s2st'),folLab:$('follow').closest('label'),
     editHelp:$('editHelp'),editRow:$('editRow'),htLab:$('ht').previousElementSibling,ht:$('ht'),dirLab:$('dirS').previousElementSibling,dirS:$('dirS'),bendLab:$('bendRow').previousElementSibling,bendS:$('bendRow'),
@@ -2316,12 +2327,12 @@ function buildWizard(){
   const st=[null];for(let n=1;n<=7;n++)st.push(mk(n));
   const pr=document.createElement('div');pr.id='wprog';pr.innerHTML='<i></i>'.repeat(7);
   // 1 Trim
-  st[1].append(para('','wTrimNote'),R.s0,$('trimLab'),$('setIn').parentElement,para('This is the part that gets exported, start to finish. Scrub and tap Start here or End here, or Whole video. Any length works, 20 or 30 seconds included.'));
+  st[1].append(para('','wTrimNote'),R.s0,$('trimLab'),$('setIn').parentElement,para('This is the part that gets exported, start to finish. Scrub and tap Start here or End here, or Whole video. Any length works, 20 or 30 seconds included.'),sub('Where you’re playing'),$('tCrsRow'));
   // 2 Impact
   st[2].append(R.s1);
   // 3 Landing, with the hole map as a way to place it
   const det=document.createElement('details');det.className='wmap';det.innerHTML='<summary>Use the hole map to place it</summary>';
-  det.append(para('Pick the course and hole, then set where it landed on the map, or type the yards. Courses with real hole outlines show the actual hole.'),$('mCrsRow'),R.mapTrio1,R.mPicRow,R.mOsmNote,R.mapTrio2,R.mEdLab,R.mEd,R.mInfo,R.mTeeRow,R.mLinkLab,R.mLinkRow);
+  det.append(para('The course and hole come from the Trim step (change them here if you need to). Set where it landed on the map, or type the yards. For a shot that isn’t off the tee, tick Approach shot and press where you hit it from.'),$('mCrsRow'),R.mapTrio1,R.mPicRow,R.mOsmNote,R.mapTrio2,R.mApprLab,R.mEdLab,R.mEd,R.mInfo,R.mTeeRow,R.mLinkLab,R.mLinkRow);
   st[3].append(R.landIntro,R.landRow,R.s2l,R.landTrow,det);
   // 4 Ball flight
   st[4].append(para('The AI goes frame by frame to find the ball, then builds the line from where it flew. If it misses, tap the ball yourself in a few frames.'),R.detRow,R.s2st,R.folLab);
