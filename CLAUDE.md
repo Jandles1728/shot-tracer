@@ -59,6 +59,10 @@ tell him what changed and how to see it.
   - The Home Course is built in (`BUILT`, `OSM_HOME`) with Dynamite, Black, Gold, Blue and White tees.
 - **Storage:**
   - Projects save locally (localStorage and IndexedDB) and to the cloud database.
+  - Edits are kept twice on the device (`lsPut`: localStorage plus the `shot-tracer-edits` IndexedDB), newest wins, and are
+    saved the moment he leaves the app (`leaving`). `openDB` reconnects when iOS cuts the storage link in the background.
+  - If iOS shuts the page down, the app reopens the same project, step and moment (`tracerOpen`, `openSet`); going Home
+    clears it, and it gives up after three failed opens. `checkClip`/`revive` reload a clip iOS let go of. Test: `resume.py`.
   - Clips are backed up as an H.264 copy (`cloudCopy`). If a clip won't play on a device, the app loads that backup
     (`useCloudCopy`) before offering to convert.
 - **Training data:** each export saves a training record (`saveTraining`). Home → "Export training data" downloads
