@@ -50,6 +50,10 @@ tell him what changed and how to see it.
 - **Ball tracking:** `detect` scans frame by frame, with a slow 0.12x replay pass when frames were skipped. It accepts
   faint dots on the sky and bridges short gaps.
 - **Hand taps** (`m:1` in `S.trail`) replace the AI track.
+  - While tapping (`S.mode==='trace'`) the line is hidden on screen so it can't cover the ball; Done or changing step
+    (`doneTrace`) brings it back. Exports always draw it.
+- **Frame buttons** step real frames (`readFrames` reads the frame times from the MP4/MOV; `framesOn`, `ahead`). `STEP`
+  (1/60 s) is only the fallback. Test: `frames.py`.
 - **Impact finder:** `autoImpact` and `soundPeaks` find the strike sound (ffmpeg pulls the audio for iPhone .mov), then
   `findBallAt` checks for a still ball that disappears.
 - **Courses:**

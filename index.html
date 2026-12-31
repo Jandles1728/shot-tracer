@@ -423,7 +423,7 @@ let DL;const getDL=async()=>{if(DL!==undefined)return DL;try{DL=window.claude?aw
 setTimeout(getDL,0);
 
 /* ---------- version and a short activity log (shown under Home → App details) ---------- */
-const VER='2026-12-31 d';$('verTxt').textContent=VER;
+const VER='2026-12-31 e';$('verTxt').textContent=VER;
 const logGet=()=>{try{return JSON.parse(localStorage.getItem('tracerLog')||'[]')||[]}catch(e){return []}};
 const tlog=m=>{try{const l=logGet();l.push(new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'})+' '+m);localStorage.setItem('tracerLog',JSON.stringify(l.slice(-40)))}catch(e){}};
 const mb=n=>(n/1048576).toFixed(0)+' MB';let DBERR='';
@@ -816,7 +816,7 @@ async function deleteProject(p){
 function resetExportUI(){$('sndRow').hidden=true;$('out').hidden=true;$('save').hidden=true;$('s4st').textContent='';$('pg').hidden=true;if(S.out){URL.revokeObjectURL(S.out.url);S.out=null}}
 function showEditor(){$('home').hidden=true;$('editor').hidden=false;$('pname').value=S.name;$('saved').textContent='';resetZ&&0;scrollTo(0,0)}
 function setVideo(blob){
-  S.src=blob;$('conv').hidden=true;
+  S.src=blob;$('conv').hidden=true;FR=null;readFrames(blob).then(r=>{if(S.src===blob)FR=r}).catch(()=>{});
   // let go of the old copy only once the new one is in, or the player reports a bogus 'can't load' for it
   const old=S.url;S.url=URL.createObjectURL(blob);if(old)setTimeout(()=>URL.revokeObjectURL(old),4000);
   $('err').hidden=true;$('relink').hidden=true;$('stage').hidden=false;vid.src=S.url;vid.load();ui();
@@ -1070,7 +1070,31 @@ const playBtn=$('play');
 playBtn.onclick=()=>{if(vid.paused){if(vid.ended)vid.currentTime=0;vid.play()}else vid.pause()};
 vid.addEventListener('play',()=>playBtn.textContent='❚❚ Pause');
 vid.addEventListener('pause',()=>playBtn.textContent='▶ Play');
-const step=n=>{vid.pause();vid.currentTime=clamp(vid.currentTime+n*STEP,0,vid.duration||0)};
+/* Real frames. The video file lists when each picture is shown, so +1 always lands on the next picture, at any frame rate.
+   FR.t = those times, FR.off = how the player's clock differs from the file's (learned from the picture on screen). */
+let FR=null;
+async function readFrames(f){
+  const at=async(o,n)=>new DataView(await f.slice(o,o+n).arrayBuffer()),tag=(d,o)=>String.fromCharCode(d.getUint8(o),d.getUint8(o+1),d.getUint8(o+2),d.getUint8(o+3));
+  let o=0,m=null;for(let k=0;k<200&&o+8<=f.size;k++){const h=await at(o,16);let n=h.getUint32(0);const y=tag(h,4);if(n===1)n=h.getUint32(8)*4294967296+h.getUint32(12);else if(!n)n=f.size-o;if(n<8)return null;if(y==='moov'){if(n>5e7)return null;m=await at(o,n);break}o+=n}
+  if(!m)return null;
+  const kids=(a,b)=>{const r={};let q=a;while(q+8<=b){const n=m.getUint32(q),y=tag(m,q+4);if(n<8||q+n>b)break;(r[y]=r[y]||[]).push([q+8,q+n]);q+=n}return r};
+  const top=kids(8,m.byteLength),mts=top.mvhd?m.getUint32(top.mvhd[0][0]+(m.getUint8(top.mvhd[0][0])?20:12)):1;
+  for(const [a,b] of top.trak||[]){const tk=kids(a,b);if(!tk.mdia)continue;const md=kids(...tk.mdia[0]);if(!md.hdlr||tag(m,md.hdlr[0][0]+8)!=='vide'||!md.minf)continue;
+    const ts=m.getUint32(md.mdhd[0][0]+(m.getUint8(md.mdhd[0][0])?20:12)),mi=kids(...md.minf[0]),st=kids(...mi.stbl[0]);if(!ts||!st.stts)continue;
+    const runs=(x,sg)=>{const [q]=x[0],n=m.getUint32(q+4),r=[];for(let i=0;i<n&&r.length<2e5;i++){const c=m.getUint32(q+8+i*8),v=sg?m.getInt32(q+12+i*8):m.getUint32(q+12+i*8);for(let j=0;j<c&&r.length<2e5;j++)r.push(v)}return r};
+    const du=runs(st.stts),ct=st.ctts?runs(st.ctts,true):[];let skip=0,wait=0;
+    if(tk.edts){const e=kids(...tk.edts[0]).elst;if(e){const q=e[0][0],v=m.getUint8(q),n=m.getUint32(q+4),w=v?20:12;for(let i=0;i<n;i++){const z=q+8+i*w,mt=v?m.getInt32(z+8)*4294967296+m.getUint32(z+12):m.getInt32(z+4);if(mt===-1)wait+=(v?m.getUint32(z+4):m.getUint32(z))/mts;else{skip=mt;break}}}}
+    let d=0;const t=du.map((x,i)=>{const r=(d+(ct[i]||0)-skip)/ts+wait;d+=x;return r}).sort((a,b)=>a-b),g=t.slice(1).map((x,i)=>x-t[i]).sort((a,b)=>a-b);
+    const len=g[g.length>>1];return t.length>2&&len>.001&&len<.2?{t,len,off:0}:null}
+  return null}
+const frAt=t=>{let a=0,b=FR.t.length-1;while(a<b){const c=(a+b+1)>>1;if(FR.t[c]<=t)a=c;else b=c-1}return a};
+const sawFrame=(n,md)=>{if(FR){const m=md.mediaTime;let i=frAt(m);if(i+1<FR.t.length&&FR.t[i+1]-m<m-FR.t[i])i++;const d=m-FR.t[i];if(Math.abs(d)<=FR.len*.51)FR.off=d}vid.requestVideoFrameCallback(sawFrame)};
+if('requestVideoFrameCallback' in vid)vid.requestVideoFrameCallback(sawFrame);
+// the time n frames on from t, just inside that frame
+const framesOn=(t,n)=>{const D=vid.duration||0;if(!FR)return clamp(t+n*STEP,0,D);
+  const i=clamp(frAt(t-FR.off+.0005)+n,0,FR.t.length-1);return clamp(FR.t[i]+FR.off+Math.min(.004,FR.len*.2),0,D)};
+const ahead=(t,k)=>framesOn(t,FR?Math.max(1,Math.round(k*STEP/FR.len)):k);
+const step=n=>{vid.pause();vid.currentTime=framesOn(vid.currentTime,n)};
 $('b10').onclick=()=>step(-10);$('b1').onclick=()=>step(-1);$('f1').onclick=()=>step(1);$('f10').onclick=()=>step(10);
 scrub.addEventListener('input',()=>{vid.pause();vid.currentTime=+scrub.value});
 scrub.addEventListener('pointerdown',()=>S.scrubbing=true);
@@ -1461,18 +1485,18 @@ function drawCard(ctx,W,H,t,t0,t1){
 const peakPos=()=>{const p=peak();return p&&{x:p.x,y:Math.max(p.y,.035),above:p.y<.035}};
 function drawHandles(ctx,W,H,d){
   ctx.save();
-  if(S.ball&&S.apex&&S.land){
+  if(S.ball&&S.apex&&S.land&&S.mode!=='trace'){
     ctx.setLineDash([6*d,6*d]);ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=1.5*d;
     const pts=flight(1e9,W,H);ctx.beginPath();ctx.moveTo(pts[0][0],pts[0][1]);for(const q of pts)ctx.lineTo(q[0],q[1]);ctx.stroke();ctx.setLineDash([]);
   }
-  if(S.mode==='trace')S.trail.forEach((q,i)=>{if(!i||!q.m)return;ctx.fillStyle='#ffd60a';ctx.beginPath();ctx.arc(q.x*W,q.y*H,4*d,0,7);ctx.fill()});
+  if(S.mode==='trace')S.trail.forEach((q,i)=>{if(!i||!q.m)return;ctx.strokeStyle='#ffd60a';ctx.lineWidth=1.5*d;ctx.beginPath();ctx.arc(q.x*W,q.y*H,5*d,0,7);ctx.stroke()});// open rings, so the ball shows through
   if(G&&G.k==='swipe'&&G.moved){const b=Math.round((S.bend||0)*100),t=b?`Curves ${b>0?'right':'left'} ${Math.abs(b)}`:'Straight';ctx.font=`600 ${15*d}px system-ui,sans-serif`;const tw=ctx.measureText(t).width+24*d;ctx.fillStyle='rgba(0,0,0,.65)';ctx.beginPath();ctx.roundRect?ctx.roundRect(W/2-tw/2,14*d,tw,30*d,15*d):ctx.rect(W/2-tw/2,14*d,tw,30*d);ctx.fill();ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,W/2,29*d);ctx.textAlign='left';ctx.textBaseline='alphabetic'}
   if(S.drag==='shape'&&G&&G.s!=null&&S.ball&&S.land){const q=lineAt(curveK(),G.s);ctx.fillStyle='rgba(255,255,255,.9)';ctx.strokeStyle=S.color;ctx.lineWidth=2.5*d;ctx.beginPath();ctx.arc(q.x*W,q.y*H,7*d,0,7);ctx.fill();ctx.stroke()}
   if(S.ball){ctx.strokeStyle='#fff';ctx.lineWidth=2.5*d;ctx.beginPath();ctx.arc(S.ball.x*W,S.ball.y*H,11*d,0,7);ctx.stroke()}
   ctx.font=`600 ${13*d}px Barlow,sans-serif`;ctx.textAlign='center';
   for(const [p,name] of [[S.land,'Lands']]){
     if(!p)continue;const x=p.x*W,y=p.y*H,ly=name==='Lands'||y>40*d?y-24.5*d:y+26*d;
-    ctx.fillStyle='#ffd60a';ctx.strokeStyle='#000';ctx.lineWidth=2*d;ctx.beginPath();ctx.arc(x,y,11*d,0,7);ctx.fill();ctx.stroke();
+    ctx.fillStyle='#ffd60a';ctx.strokeStyle='#000';ctx.lineWidth=2*d;ctx.beginPath();ctx.arc(x,y,11*d,0,7);if(S.mode==='trace'){ctx.strokeStyle='#ffd60a';ctx.stroke();continue}ctx.fill();ctx.stroke();
     ctx.fillStyle='rgba(0,0,0,.7)';const tw=ctx.measureText(name).width+12*d;ctx.fillRect(x-tw/2,ly-9.5*d,tw,19*d);
     ctx.fillStyle='#fff';ctx.textBaseline='middle';ctx.fillText(name,x,ly);
   }
@@ -1482,7 +1506,8 @@ const fmt=t=>(t||0).toFixed(2)+' s';
 function frame(){
   const g=ov.getContext('2d');g.clearRect(0,0,ov.width,ov.height);
   if(vid.readyState>0&&!$('stage').hidden){
-    drawTracer(g,ov.width,ov.height,vid.currentTime);drawCard(g,ov.width,ov.height,vid.currentTime,null);drawMap(g,ov.width,ov.height,vid.currentTime);
+    if(S.mode!=='trace')drawTracer(g,ov.width,ov.height,vid.currentTime);// tapping the ball: keep the line off it
+    drawCard(g,ov.width,ov.height,vid.currentTime,null);drawMap(g,ov.width,ov.height,vid.currentTime);
     if(vid.paused&&!S.exporting)drawHandles(g,ov.width,ov.height,(devicePixelRatio||1)/Z.s);
     $('tm').textContent=fmt(vid.currentTime);
     if(!S.scrubbing)scrub.value=vid.currentTime;
@@ -1526,10 +1551,10 @@ function tapAt(x,y){
   if(S.mode==='impact'){vid.pause();S.impact=vid.currentTime;S.ball={x,y};const kept=keepTaps(S.impact,S.ball);if(!kept)S.land=null;S.apex=null;S.mode=W.built&&W.step===2?null:(S.land?null:'land');if(kept){setApex();applyFit()}$('s2st').textContent='';ui();return}
   if(S.mode==='trace'){
     const t=vid.currentTime;if(S.impact==null||t<=S.impact+.005){$('s2st').textContent='Step forward past impact first, then tap the ball.';return}
-    const man=S.trail.filter(q=>q.m&&Math.abs(q.t-t)>.005);man.push({t,x,y,m:1});man.sort((a,b)=>a.t-b.t);
+    const man=S.trail.filter(q=>q.m&&Math.abs(q.t-t)>(FR?Math.max(.005,FR.len*.45):.005));man.push({t,x,y,m:1});man.sort((a,b)=>a.t-b.t);
     // your taps win: drop the AI's points and any hand-bent shape so the line goes through your dots
     S.trail=[{t:S.impact,x:S.ball.x,y:S.ball.y},...man];S.ctrl=null;S.dir=0;S.bend=0;if(typeof shapeUI==='function')shapeUI();
-    setApex();applyFit();ui();vid.currentTime=Math.min(vid.duration,t+(man.length<3?2:4)*STEP);
+    setApex();applyFit();ui();vid.currentTime=ahead(t,man.length<3?2:4);
     $('s2st').className='st';$('s2st').textContent=`${man.length} ball position${man.length>1?'s':''} tapped. Keep tapping until you lose sight of it, then tap Done.`;return;
   }
   if(S.mode==='land'){setLandY(x,y);S.landBack=null;S.mode=null;landFromFrame();setApex();defaultTrim();ui();if(vid.videoWidth)S.thumb=makeThumb(vid,S.impact+S.hang+.01);(S.trail.length?Promise.resolve():detect()).then(()=>cloudCopy())}
@@ -1979,9 +2004,10 @@ dirS.oninput=()=>{S.dir=+dirS.value;shapeUI();ui();showEnd()};
 bendS.oninput=()=>{S.bend=+bendS.value;shapeUI();ui();showEnd()};
 shapeUI();
 $('detBtn').onclick=()=>{if(S.mode==='trace')S.mode=null;detect();ui()};
+const doneTrace=()=>{S.mode=null;if(extendLand()){$('s2st').className='st ok';$('s2st').textContent='Your taps went past the Lands spot, so the line now carries on the way the ball was heading, past the edge of the frame. Tap Put Lands back if it really landed where you marked.'}ui()};
 $('traceBtn').onclick=()=>{
-  if(S.mode==='trace'){S.mode=null;if(extendLand()){$('s2st').className='st ok';$('s2st').textContent='Your taps went past the Lands spot, so the line now carries on the way the ball was heading, past the edge of the frame. Tap Put Lands back if it really landed where you marked.'}ui();return}
-  S.mode='trace';vid.pause();const man=S.trail.filter(q=>q.m),last=man.length?man[man.length-1].t:S.impact;vid.currentTime=Math.min(vid.duration,last+2*STEP);ui();
+  if(S.mode==='trace')return doneTrace();
+  S.mode='trace';vid.pause();const man=S.trail.filter(q=>q.m),last=man.length?man[man.length-1].t:S.impact;vid.currentTime=ahead(last,2);ui();
   $('s2st').className='st';$('s2st').textContent=man.length?'Carry on tapping the ball from where you left off.':'This is the frame just after impact. Tap the ball, and the video steps forward a couple of frames each time. Keep going until you lose it, then tap Done.';
 };
 // when the ball you can see has already gone past the landing spot, carry the line on the way it was heading
@@ -2103,7 +2129,7 @@ function ui(){
   $('traceBtn').textContent=S.mode==='trace'?'Done':'Tap ball positions';$('extendBtn').hidden=S.mode==='trace'||!pastLand();$('landBack').hidden=!S.landBack;$('traceUndo').hidden=!S.trail.some(q=>q.m);
   {const tv=dur?`${fmt(S.tin)} to ${fmt(Math.min(S.tout||dur,dur))} · ${(Math.min(S.tout||dur,dur)-S.tin).toFixed(1)} s`:'';$('trimV').textContent=tv;$('trimV2').textContent=tv||'the whole video'}
   if(typeof wUI==='function')wUI();
-  const h=$('hint');h.hidden=!S.mode;h.textContent=S.mode==='mapcal'?'Tap the green or the flag · pinch to zoom':S.mode==='impact'?'Scrub to impact, then tap the ball':S.mode==='trace'?'Tap the ball · it steps ahead 3 frames each tap':'Scrub to the frame it lands, then tap the spot · pinch to zoom';
+  const h=$('hint');h.hidden=!S.mode;h.textContent=S.mode==='mapcal'?'Tap the green or the flag · pinch to zoom':S.mode==='impact'?'Scrub to impact, then tap the ball':S.mode==='trace'?'Tap the ball · line hidden until Done':'Scrub to the frame it lands, then tap the spot · pinch to zoom';
 }
 
 /* ---------- export ---------- */
@@ -2582,7 +2608,7 @@ function wBlock(n){const loaded=!$('stage').hidden;
   return ''}
 function wGo(n){
   n=clamp(n,1,7);if(n>W.step){for(let k=W.step;k<n;k++){if(wBlock(k)){n=k;break}}}
-  if(S.mode&&S.mode!=='trace')S.mode=null;
+  if(S.mode==='trace'){if(n!==4)doneTrace()}else S.mode=null;// moving on counts as Done, so the line comes back
   W.step=n;
   if(n===2&&!S.ball){vid.pause();S.mode='impact';if(AIMP!==S.pid){AIMP=S.pid;setTimeout(()=>{if(W.step===2&&!S.ball)autoImpact().then(ok=>{if(!ok&&W.step===2&&!S.ball)S.mode='impact'})},60)}}
   if(n===3&&!S.land){vid.pause();S.mode='land'}
