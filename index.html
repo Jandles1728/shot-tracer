@@ -385,8 +385,8 @@ details.wmap summary{font-weight:600;cursor:pointer;min-height:32px;display:flex
     <div class="row" style="margin-top:6px"><button id="mTee">Set tee</button><button id="mTee0">Reset tee</button><button id="mAuto">Reset landing</button></div>
     <label class="f chk" style="margin-top:12px"><input type="checkbox" id="mLink"> Put the video's landing spot where the map says</label>
     <div id="mLinkRow" hidden>
-      <p style="margin-top:4px">Once per clip, show the app where the green is in your video, so it can line the map up with your camera. Then pick the landing on the map or type the yards, and the tracer lands there.</p>
-      <div class="row"><button id="mCal">Tap the green in the video</button></div>
+      <p style="margin-top:4px">The app needs one spot it can find in both the map and your video, so it knows which way your camera was facing. Tap the green. If the green isn’t in the picture, use the fairway instead. Untick the box to put Lands back where you had it.</p>
+      <div class="row"><button id="mCal">Tap the green in the video</button><button id="mFw">Green isn’t in the picture</button></div>
       <p class="st" id="mLinkSt" style="margin-top:6px"></p>
       <div class="row" id="mLyRow" hidden><button id="mLy0">Reset height</button></div>
     </div>
@@ -427,7 +427,7 @@ let DL;const getDL=async()=>{if(DL!==undefined)return DL;try{DL=window.claude?aw
 setTimeout(getDL,0);
 
 /* ---------- version and a short activity log (shown under Home → App details) ---------- */
-const VER='2026-12-31 h';$('verTxt').textContent=VER;
+const VER='2026-12-31 i';$('verTxt').textContent=VER;
 const logGet=()=>{try{return JSON.parse(localStorage.getItem('tracerLog')||'[]')||[]}catch(e){return []}};
 const tlog=m=>{try{const l=logGet();l.push(new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'})+' '+m);localStorage.setItem('tracerLog',JSON.stringify(l.slice(-40)))}catch(e){}};
 const mb=n=>(n/1048576).toFixed(0)+' MB';let DBERR='';
@@ -1551,7 +1551,7 @@ function badImpact(){if(S.impact==null)return false;const d=vid.duration;if(S.im
   S.impact=null;S.ball=null;S.apex=null;S.fit=null;S.tfit=null;S.trail=S.trail.filter(q=>q.m&&q.t>=0);S.mode='impact';AIMP=null;return true}
 function tapAt(x,y){
   x=clamp(x,0,1);y=clamp(y,0,1);
-  if(S.mode==='mapcal'){S.map.cal={x,y};S.mode=null;syncVideoLand(true);mapUI();ui();return}
+  if(S.mode==='mapcal'){S.map.cal=S.mapFw?{x,y,fw:1}:{x,y};S.mapFw=false;S.mode=null;syncVideoLand(true);mapUI();ui();return}
   if(S.mode==='impact'){vid.pause();S.impact=vid.currentTime;S.ball={x,y};const kept=keepTaps(S.impact,S.ball);if(!kept)S.land=null;S.apex=null;S.mode=W.built&&W.step===2?null:(S.land?null:'land');if(kept){setApex();applyFit()}$('s2st').textContent='';ui();return}
   if(S.mode==='trace'){
     const t=vid.currentTime;if(S.impact==null||t<=S.impact+.005){$('s2st').textContent='Step forward past impact first, then tap the ball.';return}
@@ -2149,7 +2149,7 @@ function ui(){
   $('traceBtn').textContent=S.mode==='trace'?'Done':'Tap ball positions';$('extendBtn').hidden=S.mode==='trace'||!pastLand();$('landBack').hidden=!S.landBack;$('traceUndo').hidden=!S.trail.some(q=>q.m);
   {const tv=dur?`${fmt(S.tin)} to ${fmt(Math.min(S.tout||dur,dur))} · ${(Math.min(S.tout||dur,dur)-S.tin).toFixed(1)} s`:'';$('trimV').textContent=tv;$('trimV2').textContent=tv||'the whole video'}
   if(typeof wUI==='function')wUI();
-  const h=$('hint');h.hidden=!S.mode;h.textContent=S.mode==='mapcal'?'Tap the green or the flag · pinch to zoom':S.mode==='impact'?'Scrub to impact, then tap the ball':S.mode==='trace'?'Tap the ball · line hidden until Done':'Scrub to the frame it lands, then tap the spot · pinch to zoom';
+  const h=$('hint');h.hidden=!S.mode;h.textContent=S.mode==='mapcal'?(S.mapFw?'Tap the middle of the fairway, far down it':'Tap the middle of the green · pinch to zoom'):S.mode==='impact'?'Scrub to impact, then tap the ball':S.mode==='trace'?'Tap the ball · line hidden until Done':'Scrub to the frame it lands, then tap the spot · pinch to zoom';
 }
 
 /* ---------- export ---------- */
@@ -2597,7 +2597,7 @@ function mapUI(){const m=S.map;if(!m)return;
   document.querySelectorAll('#mPin button').forEach(b=>b.setAttribute('aria-pressed',!pinOwn()&&b.dataset.p===(m.pin||'mid')));const st=mapStats();$('mCarry').value=m.carry||'';$('mCarry').placeholder=st.carry;
   $('mInfo').textContent=mMode==='tee'?(S.map.appr?'Press the spot on the map where you hit this shot from.':'Press the spot on the map where you teed off.'):mMode==='green'?'Tap the middle of the green.':(m.shape==='pic'&&!mapImg.img)?'':`Lands ${st.carry} yds out, ${st.pin} yds to the ${pinOwn()?'pin':({front:'front pin',mid:'middle of the green',back:'back pin'})[m.pin||'mid']}. Tap the map to move it.`;
   $('mTee').classList.toggle('go',mMode==='tee');$('mAppr').checked=!!S.map.appr;$('mTee').textContent=S.map.appr?'Set where you hit from':'Set tee';$('mTee0').textContent=S.map.appr?'Back to the tee':'Reset tee';$('mGreen').classList.toggle('go',mMode==='green');
-  $('mLink').checked=!!m.link;$('mLinkRow').hidden=!m.link;$('mCal').textContent=S.mode==='mapcal'?'Cancel':(m.cal?'Green marked ✓ · Change':'Tap the green in the video');
+  $('mLink').checked=!!m.link;$('mLinkRow').hidden=!m.link;{const c=m.cal,on=S.mode==='mapcal',fw=c&&c.fw;$('mCal').textContent=on&&!S.mapFw?'Cancel':c&&!fw?'Green marked ✓ · Change':fw?'Use the green instead':'Tap the green in the video';$('mFw').textContent=on&&S.mapFw?'Cancel':fw?'Fairway marked ✓ · Change':'Green isn’t in the picture'}
   if(typeof syncVideoLand==='function'&&m.link)syncVideoLand(false);
   const shE=mShapeEff();$('mAuto').hidden=!(shE==='osm'?osmLand():m.land)&&!m.carry;
   $('mTee0').hidden=!(shE==='osm'?osmTee():shE==='pic'?m.tee:(m.teeD&&m.teeD.shape===shE));
@@ -2664,8 +2664,10 @@ mapUI();
 function mapToGround(n){const sh=mShapeEff();if(sh==='osm')return osmGeo().toM(n);const G=mGeo(),m=G.k*.9144;return [n.x*G.A*m,n.y*m]}
 const CAM_H=1.2;// phone on a stand, about waist height (meters)
 function camF(){const W=vid.videoWidth||1080,H=vid.videoHeight||1920;return (Math.max(W,H)/H)*.5/Math.tan(33*Math.PI/180)}// iPhone 1x lens, in image heights
+// the stretch of fairway you look down from the tee: used to line up the camera when the green is out of the picture (doglegs)
+function fwSpot(G){return mAt(G,Math.min(220/G.k,G.tot*.85))}
 function projectToVideo(n){
-  const c=S.map.cal;if(!c)return null;const G=mGeo(),T=mapToGround(G.pts[0]),R=mapToGround(G.pts[G.pts.length-1]),P=mapToGround(n);
+  const c=S.map.cal;if(!c)return null;const G=mGeo(),T=mapToGround(G.pts[0]),R=mapToGround(c.fw?fwSpot(G):G.pts[G.pts.length-1]),P=mapToGround(n);
   const brg=v=>Math.atan2(v[0],-v[1]),ar=AR(),f=camF();
   const vr=[R[0]-T[0],R[1]-T[1]],vp=[P[0]-T[0],P[1]-T[1]],Dr=Math.hypot(...vr),Dp=Math.hypot(...vp);if(Dr<20||Dp<5)return null;
   const dr=Math.atan((c.x-.5)*ar/f),yaw=brg(vr)-dr,yh=c.y-f*CAM_H/(Dr*Math.cos(dr));
@@ -2676,19 +2678,25 @@ function projectToVideo(n){
 const mapSig=()=>{const m=S.map,c=S.card;return JSON.stringify([S.pid,c.course,c.hole,mShapeEff(),m.teeM,m.landM,m.teeD,m.land,m.carry,m.yds,m.par,m.tee,m.green,m.cal,m.appr])};
 function syncVideoLand(force){
   const m=S.map,st=$('mLinkSt');if(!m||!m.link){if(st)st.textContent='';return}
-  if(!m.cal){if(st)st.textContent='Tap the green in the video first.';return}
+  if(!m.cal){if(st)st.textContent='Tap the green, or the fairway if you can’t see the green. Lands stays where it is until you do.';return}
   if(!S.ball||S.impact==null){if(st)st.textContent='Mark impact first.';return}
   const q=projectToVideo(mapLand());if(!q){if(st)st.textContent='That spot is outside what the camera sees.';return}
   m._py=q.y;const ly=m.ly||0,off=q.x<0||q.x>1||q.y<0||q.y>1,nq={x:clamp(q.x,0,1),y:clamp(q.y+ly,0,1)};
   if(st)st.textContent=off?'The landing is out of the camera’s view, so the line ends at the edge of the frame.':'The map sets where it lands. Drag the yellow Lands up or down to match the height of the ground there (for uphill or downhill landings).'+(Math.abs(ly)>.002?' Height adjusted.':'');const lr=$('mLyRow');if(lr)lr.hidden=!(Math.abs(ly)>.002);
+  // a green tapped where the hole's own fairway would be out of the picture: almost always the camera was looking down the fairway
+  if(st&&!m.cal.fw){const w=projectToVideo(fwSpot(mGeo()));if(!w||w.x<.2||w.x>.8)st.textContent='If that was the green, the fairway would be at the edge of your picture or outside it. If your camera was pointed down the fairway, press “Green isn’t in the picture”, or untick the box to put Lands back.'}
   // opening a saved project, a change of landing time or updated course data must not move a landing you already have
   const sg=mapSig(),same=S._msig===sg||S._mopen;S._msig=sg;S._mopen=false;if(!force&&S.land&&same)return;
   if(!force&&S.land&&Math.abs(S.land.x-nq.x)<.002&&Math.abs(S.land.y-nq.y)<.002)return;
   const keep=S.ctrl;S.land=nq;setApex();applyFit();if(keep)S.ctrl=keep;
 }
 $('mLy0').onclick=()=>{S.map.ly=0;syncVideoLand(true);mapUI();ui()};
-$('mLink').onchange=()=>{S.map.link=$('mLink').checked;syncVideoLand(true);mapUI();ui()};
-$('mCal').onclick=()=>{S.mode=S.mode==='mapcal'?null:'mapcal';vid.pause();if(S.mode&&S.land&&S.impact!=null&&vid.currentTime<S.impact+S.hang)vid.currentTime=Math.min(vid.duration,S.impact+S.hang);ui()};
+$('mLink').onchange=()=>{const m=S.map;m.link=$('mLink').checked;
+  if(m.link)m.was=S.land?{...S.land}:null;// so unticking puts Lands back exactly where you had it
+  else{if(S.mode==='mapcal')S.mode=null;if(m.was){S.land=m.was;m.was=null;setApex();applyFit()}}
+  syncVideoLand(true);mapUI();ui()};
+const calTap=fw=>{const on=S.mode==='mapcal'&&!!S.mapFw===fw;S.mode=on?null:'mapcal';S.mapFw=!on&&fw;vid.pause();if(S.mode&&S.land&&S.impact!=null&&vid.currentTime<S.impact+S.hang)vid.currentTime=Math.min(vid.duration,S.impact+S.hang);mapUI();ui()};
+$('mCal').onclick=()=>calTap(false);$('mFw').onclick=()=>calTap(true);
 
 /* ---------- step-by-step editor: one screen per step, with Back and Next ---------- */
 const WST=[null,'Trim','Impact','Landing','Ball flight','Fine-tune','Extras','Finish'];

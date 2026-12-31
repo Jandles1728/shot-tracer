@@ -64,6 +64,9 @@ tell him what changed and how to see it.
     Walter Hall, Lake Spanaway and the clubs on his list.
   - Other map courses get Back/Middle/Forward tees worked out from the tee boxes on the map (`osmTeeSets`).
   - The Home Course is built in (`BUILT`, `OSM_HOME`) with Dynamite, Black, Gold, Blue and White tees.
+- **Map → video landing** (Landing step, `mLink`): `projectToVideo` needs one spot seen in both map and video to know where the
+  camera faced (`map.cal`). Either the green, or, when the green is out of the picture (doglegs), the fairway (`cal.fw`, `fwSpot`).
+  Marking the fairway as the green threw Lands far left. Unticking restores Lands (`map.was`). Test: `fairway.py`.
 - **Pin:** Extras → Hole map has a close-up of the green (`pinEd`, `pinDraw`). A placed pin is kept per hole (`map.pinM` in map
   metres, `map.pinD` for drawn or picture holes), carries to the next shot on that hole, and never moves Lands. Test: `pin.py`.
 - **Export** goes frame by frame (`exportFrames`: plays the clip muted, checks off every picture, seeks for any it skipped,
