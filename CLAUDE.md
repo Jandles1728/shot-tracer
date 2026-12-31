@@ -66,7 +66,7 @@ tell him what changed and how to see it.
   - Clips on the device go through `keepClip`/`getClip`: each is read back to check it, with a fallback in plain chunks
     (`shot-tracer-clips`); clips under 80 MB are kept both ways. `#clipSt` says when a clip is still saving or wasn't stored.
     The un-applied trim marks (`cutA`/`cutB`) are saved too.
-  - Home → App details shows `VER` and a short activity log (`tlog`); the "pick the video" screen shows the last lines. Ask
+  - Home → App details (top of the screen) shows `VER` and a short activity log (`tlog`); the "pick the video" screen shows the last lines. Ask
     for a screenshot of it when he reports lost work. Bump `VER` on every push: Home uses it to offer "Update the app".
   - Clips are backed up as an H.264 copy (`cloudCopy`). If a clip won't play on a device, the app loads that backup
     (`useCloudCopy`) before offering to convert.

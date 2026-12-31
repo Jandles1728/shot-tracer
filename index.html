@@ -96,7 +96,7 @@ main{max-width:1240px;margin:0 auto;padding:20px 16px 40px;display:grid;grid-tem
 #relink{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px}
 #relink h2{font-size:26px;margin-bottom:6px}
 #clipSt{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:0 0 10px}#clipSt.bad{border-color:var(--accent)}
-#relink p.alog,.alog{color:var(--mute);font-size:13px;line-height:1.5;white-space:pre-line;margin:12px 0 0}#about{margin-top:18px;color:var(--mute)}#about summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+#relink p.alog,.alog{color:var(--mute);font-size:13px;line-height:1.5;white-space:pre-line;margin:12px 0 0}#about{margin:0 0 6px;color:var(--ink);font-weight:600}#about .alog{font-weight:400;margin:0 0 12px}#about summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
 #relink p{color:var(--mute);margin:0 0 14px}
 [hidden]{display:none!important}
 #conv{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px}
@@ -113,14 +113,14 @@ main{max-width:1240px;margin:0 auto;padding:20px 16px 40px;display:grid;grid-tem
 #player video{width:100%;max-height:70vh;background:#000;border-radius:10px}
 </style>
 <section id="home">
+  <p id="upd" hidden><button id="updGo" class="btn go">Update the app</button> A newer version is ready.</p>
+  <details id="about"><summary>Version <span id="verTxt" style="margin:0 .35em"></span> · App details</summary><p class="alog" id="aboutLog"></p></details>
   <div class="hhead"><h2>Reels</h2><button id="newReel" class="go">+ New reel</button></div>
   <p class="hn">Join your traced shots into one video for Instagram Reels and TikTok (both use the same tall 9:16 video).</p>
   <div id="rgrid"></div>
   <div class="hhead"><h2>Your videos</h2><label class="btn go">+ New video<input type="file" id="file" accept="video/*,.mov,.mp4,.m4v" hidden></label></div>
   <p class="hn" id="hnote">Projects save as you work. Close the app any time and pick up where you left off.</p>
-  <p id="upd" hidden><button id="updGo" class="btn go">Update the app</button> A newer version is ready.</p>
   <div id="grid"></div>
-  <details id="about"><summary>App details</summary><p class="alog" id="aboutLog"></p></details>
   <p class="hn" id="trainRow" hidden><span id="trainTxt"></span> <button id="trainExp" class="btn">Export training data</button> <span id="trainSt"></span></p>
   <label id="drop">
     <svg viewBox="0 0 800 380" aria-hidden="true">
@@ -420,7 +420,7 @@ let DL;const getDL=async()=>{if(DL!==undefined)return DL;try{DL=window.claude?aw
 setTimeout(getDL,0);
 
 /* ---------- version and a short activity log (shown under Home → App details) ---------- */
-const VER='2026-12-31 b';
+const VER='2026-12-31 c';$('verTxt').textContent=VER;
 const logGet=()=>{try{return JSON.parse(localStorage.getItem('tracerLog')||'[]')||[]}catch(e){return []}};
 const tlog=m=>{try{const l=logGet();l.push(new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'})+' '+m);localStorage.setItem('tracerLog',JSON.stringify(l.slice(-40)))}catch(e){}};
 const mb=n=>(n/1048576).toFixed(0)+' MB';let DBERR='';
