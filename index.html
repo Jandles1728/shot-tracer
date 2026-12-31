@@ -427,7 +427,7 @@ let DL;const getDL=async()=>{if(DL!==undefined)return DL;try{DL=window.claude?aw
 setTimeout(getDL,0);
 
 /* ---------- version and a short activity log (shown under Home → App details) ---------- */
-const VER='2026-12-31 g';$('verTxt').textContent=VER;
+const VER='2026-12-31 h';$('verTxt').textContent=VER;
 const logGet=()=>{try{return JSON.parse(localStorage.getItem('tracerLog')||'[]')||[]}catch(e){return []}};
 const tlog=m=>{try{const l=logGet();l.push(new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'})+' '+m);localStorage.setItem('tracerLog',JSON.stringify(l.slice(-40)))}catch(e){}};
 const mb=n=>(n/1048576).toFixed(0)+' MB';let DBERR='';
@@ -2008,7 +2008,23 @@ dirS.oninput=()=>{S.dir=+dirS.value;shapeUI();ui();showEnd()};
 bendS.oninput=()=>{S.bend=+bendS.value;shapeUI();ui();showEnd()};
 shapeUI();
 $('detBtn').onclick=()=>{if(S.mode==='trace')S.mode=null;detect();ui()};
-const doneTrace=()=>{S.mode=null;if(extendLand()){$('s2st').className='st ok';$('s2st').textContent='Your taps went past the Lands spot, so the line now carries on the way the ball was heading, past the edge of the frame. Tap Put Lands back if it really landed where you marked.'}ui()};
+// Done: the line has to be there to see. Taps that show the ball still flying after the landing time correct that time (Lands
+// itself stays put), and if the video is sitting after the line has faded, go back to the moment it lands.
+function tapsFixTime(){
+  const m=S.trail.filter((q,i)=>i&&q.m),L=m[m.length-1],E=S.land;if(!L||!E||S.impact==null||L.t<=S.impact+S.hang+.05)return false;
+  const ar=AR(),d=q=>Math.hypot((q.x-E.x)*ar,q.y-E.y),T0=S.impact+S.hang;let a=S.trail[0],b=L;for(const q of m){if(q.t<=T0)a=q;else{b=q;break}}
+  const w=clamp((T0-a.t)/((b.t-a.t)||1),0,1);if(d({x:a.x+(b.x-a.x)*w,y:a.y+(b.y-a.y)*w})<.06)return false;// it was at Lands on time; later taps are the bounce and roll
+  const after=m.filter(q=>q.t>T0),near=after.find(q=>d(q)<.03),c=near||after.reduce((p,q)=>d(q)<d(p)?q:p);let t=c.t;
+  if(near){for(const q of after)if(q.t>t&&q.t<t+.4&&d(q)<d(near))t=q.t}
+  else{const k=Math.max(0,m.length-4),v=m.length>1?Math.hypot((L.x-m[k].x)*ar,L.y-m[k].y)/((L.t-m[k].t)||1):0;t=L.t+clamp(d(L)/Math.max(v,.08),.1,2)}// lost before it landed: add the time left at the pace it had
+  S.hang=Math.round(clamp(t-S.impact,.3,15)*100)/100;S.landTimed=true;hang.max=Math.max(12,Math.ceil(S.hang));hang.value=S.hang;$('hangV').textContent=S.hang.toFixed(2)+' s';setApex();applyFit();return true;
+}
+// only when the ball was really seen beyond Lands and still going; a ball last seen climbing or curving back doesn't count
+function flewPast(){const p=pastLand(),B=S.ball,E=S.land;if(!p)return false;const o=p.L.x-E.x;return p.L.t<S.impact+S.hang*.9&&Math.abs(o)>.03&&o*(E.x-B.x)>0&&p.dx*o>0}
+const doneTrace=()=>{S.mode=null;const st=$('s2st'),timed=tapsFixTime();
+  if(flewPast()&&extendLand()){st.className='st ok';st.textContent='Your taps went past the Lands spot, so the line now carries on the way the ball was heading, past the edge of the frame. Tap Put Lands back if it really landed where you marked.'}
+  else if(S.trail.some(q=>q.m)){st.className='st ok';st.textContent=timed?`Your taps showed the ball in the air for longer, so the landing time is now ${S.hang.toFixed(1)} s. The line follows your taps. Lands hasn’t moved.`:'The line now follows your taps. Press play to watch it.'}
+  if(S.impact!=null&&S.land&&vid.paused&&vid.currentTime>S.impact+S.hang)vid.currentTime=S.impact+S.hang*(S.style==='flyout'?.4:1);ui()};// the fly-out tail is easiest to see in the air
 $('traceBtn').onclick=()=>{
   if(S.mode==='trace')return doneTrace();
   S.mode='trace';vid.pause();const man=S.trail.filter(q=>q.m),last=man.length?man[man.length-1].t:S.impact;vid.currentTime=ahead(last,2);ui();

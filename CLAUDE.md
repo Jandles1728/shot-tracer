@@ -52,6 +52,9 @@ tell him what changed and how to see it.
 - **Hand taps** (`m:1` in `S.trail`) replace the AI track.
   - While tapping (`S.mode==='trace'`) the line is hidden on screen so it can't cover the ball; Done or changing step
     (`doneTrace`) brings it back. Exports always draw it.
+  - Done never leaves an empty picture: `tapsFixTime` moves the landing *time* later when taps show the ball still flying after it
+    (never Lands itself), and the video goes back to the landing if the line had already faded. Lands is carried on past the
+    frame only when the ball was really seen beyond it (`flewPast`). Test: `donetap.py`.
 - **Frame buttons** step real frames (`readFrames` reads the frame times from the MP4/MOV; `framesOn`, `ahead`). `STEP`
   (1/60 s) is only the fallback. Test: `frames.py`.
 - **Impact finder:** `autoImpact` and `soundPeaks` find the strike sound (ffmpeg pulls the audio for iPhone .mov), then
