@@ -21,6 +21,9 @@ h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-h
 button,input,select{font:inherit;color:inherit}
 button,.btn{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);padding:0 14px;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .go{background:var(--accent);border-color:var(--accent);color:#fff}
+/* quick taps are taps, never double-tap-to-zoom or text selection; pinch still works */
+:where(html,body,body *:not(input)){touch-action:manipulation}
+button,.btn{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 button:disabled{opacity:.4;cursor:not-allowed}
 :focus-visible{outline:3px solid var(--flag);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -420,7 +423,7 @@ let DL;const getDL=async()=>{if(DL!==undefined)return DL;try{DL=window.claude?aw
 setTimeout(getDL,0);
 
 /* ---------- version and a short activity log (shown under Home → App details) ---------- */
-const VER='2026-12-31 c';$('verTxt').textContent=VER;
+const VER='2026-12-31 d';$('verTxt').textContent=VER;
 const logGet=()=>{try{return JSON.parse(localStorage.getItem('tracerLog')||'[]')||[]}catch(e){return []}};
 const tlog=m=>{try{const l=logGet();l.push(new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'})+' '+m);localStorage.setItem('tracerLog',JSON.stringify(l.slice(-40)))}catch(e){}};
 const mb=n=>(n/1048576).toFixed(0)+' MB';let DBERR='';
