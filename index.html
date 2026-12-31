@@ -372,8 +372,12 @@ details.wmap summary{font-weight:600;cursor:pointer;min-height:32px;display:flex
       <span><label class="f" for="mYds">Hole yards</label><input type="number" id="mYds" min="50" max="800" inputmode="numeric"></span>
       <span><label class="f" for="mCarry">Shot yards</label><input type="number" id="mCarry" min="10" max="450" inputmode="numeric"></span>
     </span>
-    <label class="f">Pin today</label>
-    <div class="seg" id="mPin" role="group" aria-label="Pin position"><button data-p="front">Front</button><button data-p="mid">Middle</button><button data-p="back">Back</button></div>
+    <div id="pinBox">
+      <label class="f">Pin today</label>
+      <canvas id="pinEd" width="300" height="220" aria-label="Close-up of the green. Tap or drag to move the pin." style="width:100%;max-width:300px;border-radius:10px;touch-action:none;display:block;background:#1d4a24"></canvas>
+      <p class="st" id="pinInfo" style="margin:6px 0"></p>
+      <div class="seg" id="mPin" role="group" aria-label="Pin position"><button data-p="front">Front</button><button data-p="mid">Middle</button><button data-p="back">Back</button></div>
+    </div>
     <label class="f">Where it landed</label>
     <canvas id="mEd" width="300" height="420" style="width:100%;max-width:300px;border-radius:10px;touch-action:none;display:block;background:#1d4a24"></canvas>
     <p class="st" id="mInfo" style="margin-top:6px"></p>
@@ -423,7 +427,7 @@ let DL;const getDL=async()=>{if(DL!==undefined)return DL;try{DL=window.claude?aw
 setTimeout(getDL,0);
 
 /* ---------- version and a short activity log (shown under Home → App details) ---------- */
-const VER='2026-12-31 e';$('verTxt').textContent=VER;
+const VER='2026-12-31 f';$('verTxt').textContent=VER;
 const logGet=()=>{try{return JSON.parse(localStorage.getItem('tracerLog')||'[]')||[]}catch(e){return []}};
 const tlog=m=>{try{const l=logGet();l.push(new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'})+' '+m);localStorage.setItem('tracerLog',JSON.stringify(l.slice(-40)))}catch(e){}};
 const mb=n=>(n/1048576).toFixed(0)+' MB';let DBERR='';
@@ -831,7 +835,7 @@ async function newProject(f){
    else{S.card.score=null;S.card.show=false;S.card.shot=1;S.carried=false;
      // same course as your last clip; once that hole is finished, move on to the next one
      if(pc&&pc.course){S.card.course=pc.course;S.card.player=pc.player||'';S.card.hole=pc.score!=null?((pc.hole||1)%18)+1:(pc.hole||1)}}
-   S._carryMap=!!(pc&&pc.show&&pc.score==null)&&prev.set.map?{show:!!prev.set.map.show,pin:prev.set.map.pin||'mid',pos:prev.set.map.pos}:null}
+   S._carryMap=!!(pc&&pc.show&&pc.score==null)&&prev.set.map?{show:!!prev.set.map.show,pin:prev.set.map.pin||'mid',pinM:prev.set.map.pinM||null,pinD:prev.set.map.pinD||null,pos:prev.set.map.pos}:null}
   S.label='';S.map={show:false,shape:'straight',img:null,tee:null,green:null,land:null,carry:null,yds:null,par:null,...(S._carryMap||{})};S._carryMap=null;if(typeof mapLoad==='function')mapLoad();lastJ='';
   showEditor();resetExportUI();syncControls();setVideo(f);
   $('saved').textContent='Saving…';
@@ -2351,8 +2355,12 @@ function mapLand(){const m=S.map,G=mGeo();
   const p=mAt(G,carry/G.k),nx=-p.ty,ny=p.tx;// to the right of the direction of play
   return {x:p.x+nx*(lat/G.k)/G.A,y:p.y+ny*(lat/G.k)}}
 // where the pin is: the middle of the green, or a front/back pin a quarter of the way in from that edge (measured along the line of play)
-function pinPoint(G){
-  const Gr=G.pts[G.pts.length-1],pv=G.pts[G.pts.length-2]||G.pts[0],A=G.A,pin=S.map.pin||'mid';
+// a pin you placed yourself, for this hole only
+function pinOwn(){const m=S.map,sh=mShapeEff();if(sh==='osm'){const t=m.pinM;return t&&t.course===(S.card.course||'').split('-')[0]&&t.hole===(S.card.hole||1)?osmGeo().toN(t.p):null}
+  return m.pinD&&m.pinD.shape===sh&&m.pinD.hole===(S.card.hole||1)?m.pinD.p:null}
+function pinPoint(G,want){
+  if(!want){const o=pinOwn();if(o)return o}
+  const Gr=G.pts[G.pts.length-1],pv=G.pts[G.pts.length-2]||G.pts[0],A=G.A,pin=want||S.map.pin||'mid';
   const dx=(Gr.x-pv.x)*A,dy=Gr.y-pv.y,dl=Math.hypot(dx,dy)||1,ux=dx/dl,uy=dy/dl,dG=dl;
   let f=null,b=null;
   if(mShapeEff()==='osm'){let best=null;
@@ -2391,9 +2399,9 @@ function paintHole(g,x,y,w,h,view){
     g.fillStyle='#5cb24e';const tb=pts[0];g.fillRect(X(tb.x)-.022*U,Y(tb.y)-.01*U,.044*U,.022*U);
     g.fillStyle='#71c95f';g.beginPath();g.ellipse(X(last.x),Y(last.y),.05*U,.04*U,0,0,Math.PI*2);g.fill();
   }
-  const gr=pinPoint(G);g.strokeStyle='#fff';g.lineWidth=Math.max(1,.006*U);g.beginPath();g.moveTo(X(gr.x),Y(gr.y));g.lineTo(X(gr.x),Y(gr.y)-.07*U);g.stroke();
-  g.fillStyle='#e2261d';g.beginPath();g.moveTo(X(gr.x),Y(gr.y)-.07*U);g.lineTo(X(gr.x)+.035*U,Y(gr.y)-.058*U);g.lineTo(X(gr.x),Y(gr.y)-.046*U);g.fill();
-  if(sh==='pic'||sh==='osm'){const tb=G.pts[0];g.fillStyle='#fff';g.beginPath();g.arc(X(tb.x),Y(tb.y),Math.max(2.5,.011*U),0,Math.PI*2);g.fill()}
+  const gr=pinPoint(G),FU=Math.min(U,h*1.5);g.strokeStyle='#fff';g.lineWidth=Math.max(1,.006*FU);g.beginPath();g.moveTo(X(gr.x),Y(gr.y));g.lineTo(X(gr.x),Y(gr.y)-.07*FU);g.stroke();
+  g.fillStyle='#e2261d';g.beginPath();g.moveTo(X(gr.x),Y(gr.y)-.07*FU);g.lineTo(X(gr.x)+.035*FU,Y(gr.y)-.058*FU);g.lineTo(X(gr.x),Y(gr.y)-.046*FU);g.fill();
+  if(sh==='pic'||sh==='osm'){const tb=G.pts[0];g.fillStyle='#fff';g.beginPath();g.arc(X(tb.x),Y(tb.y),Math.max(2.5,.011*FU),0,Math.PI*2);g.fill()}
   if(sh==='osm'){g.font=`600 ${Math.max(9,h*.03)}px system-ui,sans-serif`;g.textAlign='right';g.textBaseline='alphabetic';g.fillStyle='rgba(255,255,255,.8)';g.fillText('© OpenStreetMap',x+w-5,y+h-5);g.textAlign='left'}
   g.restore();
   return {X,Y,U,G};
@@ -2433,6 +2441,14 @@ function mapSpot(W,H,w,h,pad,u){
   let best=null;for(const k of cand){const x=k.sd==='l'?pad:W-w-pad,sc=hit(x,k.y)+(k.y>y0?.5:0);if(!best||sc<best.sc)best={x,y:k.y,sc}}
   S._msk={k:key,v:best};return best;
 }
+function mapLabelAt(w,h,tw,u,G){const q=pinPoint(G),c=pinPoint(G,'mid'),L=mapLand(),T=G.pts[0],bh=38*u,m=10*u,gr=16/G.k*h;
+  const flag=[q.x*w-6*u,q.y*h-.07*h-6*u,q.x*w+.035*h+6*u,q.y*h+6*u],off=(p,r)=>r[2]<p.x||r[0]>p.x+tw||r[3]<p.y||r[1]>p.y+bh,R=w-tw-m;
+  for(const x of [m,R])if(off({x,y:m},flag))return {x,y:m};
+  if(S.card.show)return null;// the scorecard already shows par and yards
+  const keep=[flag,[c.x*w-gr,c.y*h-gr,c.x*w+gr,c.y*h+gr],[0,L.y*h-40*u,w,L.y*h+40*u]];
+  for(let i=0;i<=12;i++){const x=(T.x+(L.x-T.x)*i/12)*w,y=(T.y+(L.y-T.y)*i/12)*h;keep.push([x-8*u,y-8*u,x+8*u,y+8*u])}
+  for(let y=m;y<h-76*u;y+=8*u)for(const x of [m,R])if(keep.every(r=>off({x,y},r)))return {x,y};
+  return null}
 function drawMap(ctx,W,H,t){
   const m=S.map;if(!m||!m.show||S.impact==null||!S.land||t==null)return;
   if(mShapeEff()==='pic'&&!mapImg.img)return;
@@ -2452,9 +2468,11 @@ function drawMap(ctx,W,H,t){
   ctx.strokeStyle='rgba(255,255,255,.85)';ctx.lineWidth=2.5*u;rr(ctx,x,y,w,h,13*u);ctx.stroke();
   const hi=G.h,F='"Barlow Condensed",system-ui,sans-serif';ctx.textBaseline='middle';
   ctx.font=`700 ${26*u}px ${F}`;const top=`PAR ${hi.par} · ${hi.yds} YDS`,tw=ctx.measureText(top).width+24*u;
-  ctx.fillStyle='rgba(10,27,54,.9)';rr(ctx,x+10*u,y+10*u,tw,38*u,8*u);ctx.fill();ctx.fillStyle='#fff';ctx.fillText(top,x+22*u,y+29*u);
+  // keep this label off the flag: top left, else top right, else the first clear spot (picked from the full-hole view, so it never jumps)
+  const lb=mapLabelAt(w,h,tw,u,G);
+  if(lb){const lx=x+lb.x,ly=y+lb.y;ctx.fillStyle='rgba(10,27,54,.9)';rr(ctx,lx,ly,tw,38*u,8*u);ctx.fill();ctx.fillStyle='#fff';ctx.fillText(top,lx+12*u,ly+19*u)}
   if(done){const st=mapStats(),b=clamp((t-S.impact-S.hang)/.35,0,1);ctx.globalAlpha=a*b;
-    const l1=`${st.carry} YDS`,l2=st.pin>5?`${st.pin} TO ${PINL[S.map.pin||'mid']}`:'ON THE GREEN';
+    const l1=`${st.carry} YDS`,l2=st.pin>5?`${st.pin} TO ${pinOwn()?'PIN':PINL[S.map.pin||'mid']}`:'ON THE GREEN';
     ctx.font=`800 ${34*u}px ${F}`;const w1=ctx.measureText(l1).width;ctx.font=`600 ${24*u}px ${F}`;const w2=ctx.measureText(l2).width;
     const bw=Math.max(w1,w2)+30*u,bh=72*u;let bx=pos.lx+14*u,by=pos.ly-bh/2;if(bx+bw>x+w-8*u)bx=pos.lx-14*u-bw;
     by=clamp(by,y+56*u,y+h-bh-8*u);bx=clamp(bx,x+6*u,x+w-bw-6*u);
@@ -2474,21 +2492,35 @@ function mapEdDraw(){const A=mapAspect(),cw=300,ch=Math.round(cw/A);if(mEd.heigh
 function mapUI(){const m=S.map;if(!m)return;
   $('mOsmOpt').hidden=!osmFor();$('mOsmNote').hidden=mShapeEff()!=='osm';$('mShow').checked=!!m.show;$('mShape').value=mShapeEff();$('mPos').value=m.pos||'auto';$('mPicRow').hidden=m.shape!=='pic';
   const h=holeInfo();$('mYds').value=m.yds||'';$('mYds').placeholder=h.yds;$('mPar').value=m.par||'';$('mPar').placeholder=h.par;
-  document.querySelectorAll('#mPin button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p===(m.pin||'mid')));const st=mapStats();$('mCarry').value=m.carry||'';$('mCarry').placeholder=st.carry;
-  $('mInfo').textContent=mMode==='tee'?(S.map.appr?'Press the spot on the map where you hit this shot from.':'Press the spot on the map where you teed off.'):mMode==='green'?'Tap the middle of the green.':(m.shape==='pic'&&!mapImg.img)?'':`Lands ${st.carry} yds out, ${st.pin} yds to the ${({front:'front pin',mid:'middle of the green',back:'back pin'})[m.pin||'mid']}. Tap the map to move it.`;
+  document.querySelectorAll('#mPin button').forEach(b=>b.setAttribute('aria-pressed',!pinOwn()&&b.dataset.p===(m.pin||'mid')));const st=mapStats();$('mCarry').value=m.carry||'';$('mCarry').placeholder=st.carry;
+  $('mInfo').textContent=mMode==='tee'?(S.map.appr?'Press the spot on the map where you hit this shot from.':'Press the spot on the map where you teed off.'):mMode==='green'?'Tap the middle of the green.':(m.shape==='pic'&&!mapImg.img)?'':`Lands ${st.carry} yds out, ${st.pin} yds to the ${pinOwn()?'pin':({front:'front pin',mid:'middle of the green',back:'back pin'})[m.pin||'mid']}. Tap the map to move it.`;
   $('mTee').classList.toggle('go',mMode==='tee');$('mAppr').checked=!!S.map.appr;$('mTee').textContent=S.map.appr?'Set where you hit from':'Set tee';$('mTee0').textContent=S.map.appr?'Back to the tee':'Reset tee';$('mGreen').classList.toggle('go',mMode==='green');
   $('mLink').checked=!!m.link;$('mLinkRow').hidden=!m.link;$('mCal').textContent=S.mode==='mapcal'?'Cancel':(m.cal?'Green marked ✓ · Change':'Tap the green in the video');
   if(typeof syncVideoLand==='function'&&m.link)syncVideoLand(false);
   const shE=mShapeEff();$('mAuto').hidden=!(shE==='osm'?osmLand():m.land)&&!m.carry;
   $('mTee0').hidden=!(shE==='osm'?osmTee():shE==='pic'?m.tee:(m.teeD&&m.teeD.shape===shE));
-  mapEdDraw()}
+  mapEdDraw();pinDraw()}
+// close-up of the green: about 70 yards across, so a finger can put the pin within a yard or two
+const pinEd=$('pinEd'),PCW=300;
+function pinView(){const G=mGeo(),c=pinPoint(G,'mid'),h=PCW/G.A,ch=Math.round(Math.min(220,h));return {G,c,h,ch,z:Math.max(1,G.A*G.k/70)}}
+function pinDraw(){const m=S.map,ok=!!m.show&&!(mShapeEff()==='pic'&&!mapImg.img);$('pinBox').hidden=!ok;if(!ok)return;
+  const v=pinView(),{G,c,h,ch}=v;if(pinEd.height!==ch)pinEd.height=ch;const g=pinEd.getContext('2d');g.clearRect(0,0,PCW,ch);
+  const P=paintHole(g,0,(ch-h)/2,PCW,h,{z:v.z,cx:c.x,cy:c.y});if(S.land)mapShot(g,P,1,3,S.color,true);
+  if(mShapeEff()==='osm'){g.font='600 10px system-ui,sans-serif';g.textAlign='right';g.fillStyle='rgba(255,255,255,.85)';g.fillText('© OpenStreetMap',PCW-5,ch-5);g.textAlign='left'}
+  const q=pinPoint(G),pv=G.pts[G.pts.length-2]||G.pts[0],e=G.pts[G.pts.length-1],dx=(e.x-pv.x)*G.A,dy=e.y-pv.y,l=Math.hypot(dx,dy)||1,rx=(q.x-c.x)*G.A,ry=q.y-c.y,
+    f=Math.round((rx*dx+ry*dy)/l*G.k),r=Math.round((ry*dx-rx*dy)/l*G.k),w=[f?`${Math.abs(f)} yds ${f>0?'past':'short of'} the middle`:'',r?`${Math.abs(r)} yds ${r>0?'right':'left'}`:''].filter(Boolean).join(', ');
+  $('pinInfo').textContent=`${w?'Pin is '+w+'.':'Pin is in the middle.'} Tap or drag on the green to move it.`}
+{const put=e=>{const r=pinEd.getBoundingClientRect(),v=pinView(),px=clamp((e.clientX-r.left)/r.width,.02,.98)*PCW,py=clamp((e.clientY-r.top)/r.height,.02,.98)*v.ch,
+    q={x:v.c.x+(px/PCW-.5)/v.z,y:v.c.y+(py-v.ch/2)/v.h/v.z},sh=mShapeEff(),hole=S.card.hole||1;
+    if(sh==='osm')S.map.pinM={course:(S.card.course||'').split('-')[0],hole,p:osmGeo().toM(q)};else S.map.pinD={shape:sh,hole,p:q};mapUI()};
+  pinEd.onpointerdown=e=>{put(e);try{pinEd.setPointerCapture(e.pointerId)}catch(x){}pinEd.onpointermove=put;pinEd.onpointerup=pinEd.onpointercancel=()=>{pinEd.onpointermove=null;ui()}}}
 function mapChanged(){mapUI();ui()}
 $('mShow').onchange=()=>{S.map.show=$('mShow').checked;mapChanged()};
 $('mPos').onchange=()=>{S.map.pos=$('mPos').value;mapChanged()};
 $('mShape').onchange=()=>{S.map.shape=$('mShape').value;S.map.userShape=true;S.map.land=null;if(S.map.shape!=='pic')mMode=null;mapChanged()};
 $('mYds').oninput=()=>{const v=parseInt($('mYds').value);S.map.yds=v>=50?v:null;mapChanged()};
 $('mPar').oninput=()=>{const v=parseInt($('mPar').value);S.map.par=v>=3&&v<=6?v:null;mapChanged()};
-document.querySelectorAll('#mPin button').forEach(b=>b.onclick=()=>{S.map.pin=b.dataset.p;mapChanged()});
+document.querySelectorAll('#mPin button').forEach(b=>b.onclick=()=>{S.map.pin=b.dataset.p;S.map.pinM=S.map.pinD=null;mapChanged()});
 $('mCarry').onchange=()=>{const v=parseInt($('mCarry').value);S.map.carry=v>=10?v:null;S.map.land=null;mapChanged()};
 $('mAuto').onclick=()=>{S.map.land=null;S.map.landM=null;S.map.carry=null;mapChanged()};
 $('mTee0').onclick=()=>{const sh=mShapeEff();if(sh==='osm')S.map.teeM=null;else if(sh==='pic'){S.map.tee=null;mMode='tee'}else S.map.teeD=null;S.map.appr=false;mapChanged()};
@@ -2507,7 +2539,7 @@ $('mPic').onchange=async()=>{const f=$('mPic').files[0];$('mPic').value='';if(!f
     if(AS){try{const r=await AS.upload(blob,{type:'image/jpeg'});img={kind:'asset',id:r.id}}catch(e){}}
     if(!img)img={kind:'data',url:c.toDataURL('image/jpeg',.8)};
     const old=S.map.img;if(old&&old.kind==='asset'&&AS)AS.delete(old.id).catch(()=>{});
-    S.map.img=img;S.map.tee=null;S.map.green=null;S.map.land=null;mMode='tee';mapLoad();ui()}
+    S.map.img=img;S.map.pinD=null;S.map.tee=null;S.map.green=null;S.map.land=null;mMode='tee';mapLoad();ui()}
   catch(e){$('mInfo').textContent='Couldn’t read that picture. Try a screenshot (PNG or JPEG).'}};
 const mXY=e=>{const r=mEd.getBoundingClientRect();return {x:clamp((e.clientX-r.left)/r.width,0,1),y:clamp((e.clientY-r.top)/r.height,0,1)}};
 mEd.onpointerdown=e=>{if(S.map.shape==='pic'&&!mapImg.img)return;const q=mXY(e);
@@ -2518,7 +2550,7 @@ mEd.onpointerdown=e=>{if(S.map.shape==='pic'&&!mapImg.img)return;const q=mXY(e);
     else{const keep=mapLand(),keepM=sh==='osm'?osmGeo().toM(keep):null;
       if(sh==='osm')S.map.teeM={course:ck,hole:hn,p:osmGeo().toM(q)};else S.map.teeD={shape:sh,p:q};
       if(sh==='osm'&&osmLand())S.map.landM.p=keepM;mMode=null}}
-  else if(mMode==='green'){S.map.green=q;S.map.land=null;mMode=null}
+  else if(mMode==='green'){S.map.green=q;S.map.pinD=null;S.map.land=null;mMode=null}
   else{setLand(q);try{mEd.setPointerCapture(e.pointerId)}catch(x){}
     mEd.onpointermove=ev=>{setLand(mXY(ev));mapUI()};
     mEd.onpointerup=mEd.onpointercancel=()=>{mEd.onpointermove=null;ui()}}
@@ -2567,7 +2599,7 @@ function buildWizard(){
   const R={s0:$('s0'),s1:$('s1'),s4:$('s4'),s5:$('s5'),s2:$('s2'),s3:$('s3'),s6:$('s6'),
     landIntro:$('s2').querySelector('p'),landRow:$('tapLand').parentNode,s2l:$('s2l'),landTrow:$('landTrow'),
     mApprLab:$('mAppr').closest('label'),mapTrio1:$('mShape').closest('.trio'),mPicRow:$('mPicRow'),mOsmNote:$('mOsmNote'),mapTrio2:$('mYds').closest('.trio'),mEdLab:$('mEd').previousElementSibling,mEd:$('mEd'),mInfo:$('mInfo'),mTeeRow:$('mTee').parentNode,mLinkLab:$('mLink').closest('label'),mLinkRow:$('mLinkRow'),
-    mShowLab:$('mShow').closest('label'),mPosLab:$('mPos').previousElementSibling,mPos:$('mPos'),
+    pinBox:$('pinBox'),mShowLab:$('mShow').closest('label'),mPosLab:$('mPos').previousElementSibling,mPos:$('mPos'),
     detRow:$('detRow'),s2st:$('s2st'),folLab:$('follow').closest('label'),
     editHelp:$('editHelp'),editRow:$('editRow'),htLab:$('ht').previousElementSibling,ht:$('ht'),dirLab:$('dirS').previousElementSibling,dirS:$('dirS'),bendLab:$('bendRow').previousElementSibling,bendS:$('bendRow'),
     hangLab:$('hang').previousElementSibling,hang:$('hang'),hangP:$('hang').nextElementSibling};
@@ -2588,7 +2620,7 @@ function buildWizard(){
   st[5].append(R.editHelp,R.editRow,R.htLab,R.ht,R.dirLab,R.dirS,R.bendLab,R.bendS,R.hangLab,R.hang,R.hangP);
   // 6 Extras
   const look=[...R.s3.children].filter(c=>c.tagName!=='H3');
-  st[6].append(sub('Line look'),...look,sub('Hole map'),R.mShowLab,R.mShowP,R.mPosLab,R.mPos,sub('Scorecard'),R.s5);
+  st[6].append(sub('Line look'),...look,sub('Hole map'),R.mShowLab,R.mShowP,R.pinBox,R.mPosLab,R.mPos,sub('Scorecard'),R.s5);
   // 7 Finish
   const jump=document.createElement('div');jump.id='wjump';
   for(let n=1;n<=6;n++){const b=document.createElement('button');b.textContent=`${n}. ${WST[n]}`;b.onclick=()=>wGo(n);jump.append(b)}

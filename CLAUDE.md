@@ -61,6 +61,8 @@ tell him what changed and how to see it.
     Walter Hall, Lake Spanaway and the clubs on his list.
   - Other map courses get Back/Middle/Forward tees worked out from the tee boxes on the map (`osmTeeSets`).
   - The Home Course is built in (`BUILT`, `OSM_HOME`) with Dynamite, Black, Gold, Blue and White tees.
+- **Pin:** Extras → Hole map has a close-up of the green (`pinEd`, `pinDraw`). A placed pin is kept per hole (`map.pinM` in map
+  metres, `map.pinD` for drawn or picture holes), carries to the next shot on that hole, and never moves Lands. Test: `pin.py`.
 - **Storage:**
   - Projects save locally (localStorage and IndexedDB) and to the cloud database.
   - Edits are kept twice on the device (`lsPut`: localStorage plus the `shot-tracer-edits` IndexedDB), newest wins, and are
