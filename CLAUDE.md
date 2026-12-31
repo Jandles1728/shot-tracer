@@ -63,6 +63,11 @@ tell him what changed and how to see it.
     saved the moment he leaves the app (`leaving`). `openDB` reconnects when iOS cuts the storage link in the background.
   - If iOS shuts the page down, the app reopens the same project, step and moment (`tracerOpen`, `openSet`); going Home
     clears it, and it gives up after three failed opens. `checkClip`/`revive` reload a clip iOS let go of. Test: `resume.py`.
+  - Clips on the device go through `keepClip`/`getClip`: each is read back to check it, with a fallback in plain chunks
+    (`shot-tracer-clips`); clips under 80 MB are kept both ways. `#clipSt` says when a clip is still saving or wasn't stored.
+    The un-applied trim marks (`cutA`/`cutB`) are saved too.
+  - Home → App details shows `VER` and a short activity log (`tlog`); the "pick the video" screen shows the last lines. Ask
+    for a screenshot of it when he reports lost work. Bump `VER` on every push: Home uses it to offer "Update the app".
   - Clips are backed up as an H.264 copy (`cloudCopy`). If a clip won't play on a device, the app loads that backup
     (`useCloudCopy`) before offering to convert.
 - **Training data:** each export saves a training record (`saveTraining`). Home → "Export training data" downloads

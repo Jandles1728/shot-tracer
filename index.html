@@ -95,6 +95,8 @@ main{max-width:1240px;margin:0 auto;padding:20px 16px 40px;display:grid;grid-tem
 .sv{color:var(--mute);font-size:13px;min-width:60px}
 #relink{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px}
 #relink h2{font-size:26px;margin-bottom:6px}
+#clipSt{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:0 0 10px}#clipSt.bad{border-color:var(--accent)}
+#relink p.alog,.alog{color:var(--mute);font-size:13px;line-height:1.5;white-space:pre-line;margin:12px 0 0}#about{margin-top:18px;color:var(--mute)}#about summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
 #relink p{color:var(--mute);margin:0 0 14px}
 [hidden]{display:none!important}
 #conv{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px}
@@ -116,7 +118,9 @@ main{max-width:1240px;margin:0 auto;padding:20px 16px 40px;display:grid;grid-tem
   <div id="rgrid"></div>
   <div class="hhead"><h2>Your videos</h2><label class="btn go">+ New video<input type="file" id="file" accept="video/*,.mov,.mp4,.m4v" hidden></label></div>
   <p class="hn" id="hnote">Projects save as you work. Close the app any time and pick up where you left off.</p>
+  <p id="upd" hidden><button id="updGo" class="btn go">Update the app</button> A newer version is ready.</p>
   <div id="grid"></div>
+  <details id="about"><summary>App details</summary><p class="alog" id="aboutLog"></p></details>
   <p class="hn" id="trainRow" hidden><span id="trainTxt"></span> <button id="trainExp" class="btn">Export training data</button> <span id="trainSt"></span></p>
   <label id="drop">
     <svg viewBox="0 0 800 380" aria-hidden="true">
@@ -192,7 +196,8 @@ main{max-width:1240px;margin:0 auto;padding:20px 16px 40px;display:grid;grid-tem
     <progress id="convPg" value="0" max="1" hidden></progress>
     <p class="st" id="convSt" style="margin-top:8px"></p>
   </div>
-  <div id="relink" hidden><h2>Pick the video to keep editing</h2><p id="relinkMsg"></p><label class="btn go">Choose video<input type="file" id="file2" accept="video/*,.mov,.mp4,.m4v" hidden></label></div>
+  <div id="relink" hidden><h2>Pick the video to keep editing</h2><p id="relinkMsg"></p><label class="btn go">Choose video<input type="file" id="file2" accept="video/*,.mov,.mp4,.m4v" hidden></label><p class="alog" id="relinkLog"></p></div>
+  <p id="clipSt" role="status" hidden></p>
   <div id="stage">
     <div id="box"><div id="zoomer"><video id="vid" playsinline preload="auto"></video><canvas id="ov"></canvas></div><div id="hint" hidden></div></div>
     <div id="zoombar"><button id="zOut" aria-label="Zoom out">−</button><span id="zV">1.0×</span><button id="zIn" aria-label="Zoom in">+</button><button id="zFit">Fit</button><span class="zt">Pinch or scroll to zoom. Drag to move when zoomed.</span></div>
@@ -414,18 +419,48 @@ const blobURL=window.blobURL||(id=>'/_blob/'+id);
 let DL;const getDL=async()=>{if(DL!==undefined)return DL;try{DL=window.claude?await window.claude.use('downloads'):null}catch(e){DL=null}return DL};
 setTimeout(getDL,0);
 
+/* ---------- version and a short activity log (shown under Home → App details) ---------- */
+const VER='2026-12-31 b';
+const logGet=()=>{try{return JSON.parse(localStorage.getItem('tracerLog')||'[]')||[]}catch(e){return []}};
+const tlog=m=>{try{const l=logGet();l.push(new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'})+' '+m);localStorage.setItem('tracerLog',JSON.stringify(l.slice(-40)))}catch(e){}};
+const mb=n=>(n/1048576).toFixed(0)+' MB';let DBERR='';
+tlog('App started, version '+VER);
+
 /* ---------- storage ---------- */
 // The phone can cut the link to its own storage while the app is in the background, so never hang on to a dead one:
 // open a new link and try once more before deciding something isn't there.
 const openDB=(name,ver,stores)=>{let P=null;
   const get=()=>P||(P=new Promise(res=>{const no=()=>{P=null;res(null)};try{const r=indexedDB.open(name,ver);r.onupgradeneeded=()=>{const d=r.result;for(const n of stores)if(!d.objectStoreNames.contains(n))d.createObjectStore(n)};
-    r.onsuccess=()=>{const d=r.result;d.onclose=()=>{P=null};d.onversionchange=()=>{d.close();P=null};res(d)};r.onerror=no}catch(e){no()}}));
-  const once=async(store,mode,fn)=>{const d=await get();if(!d)return {ok:false};return new Promise(res=>{const bad=()=>res({ok:false});try{const tx=d.transaction(store,mode),q=fn(tx.objectStore(store));let out=null;if(q)q.onsuccess=()=>out=q.result;tx.oncomplete=()=>res({ok:true,v:mode==='readonly'?out:true});tx.onerror=tx.onabort=bad}catch(e){bad()}})};
+    r.onsuccess=()=>{const d=r.result;d.onclose=()=>{P=null};d.onversionchange=()=>{d.close();P=null};res(d)};r.onerror=()=>{DBERR=(r.error&&r.error.name)||'open failed';no()};setTimeout(()=>{if(r.readyState!=='done'){DBERR='storage did not answer';no()}},5000)}catch(e){DBERR=e.name;no()}}));
+  const once=async(store,mode,fn)=>{const d=await get();if(!d)return {ok:false};return new Promise(res=>{const bad=e=>{DBERR=(e&&e.name)||(tx&&tx.error&&tx.error.name)||DBERR||'unknown';res({ok:false})};let tx;if(mode==='readonly')setTimeout(()=>res({ok:false}),8000);try{tx=d.transaction(store,mode);const q=fn(tx.objectStore(store));let out=null;if(q)q.onsuccess=()=>out=q.result;tx.oncomplete=()=>res({ok:true,v:mode==='readonly'?out:true});tx.onerror=tx.onabort=()=>bad()}catch(e){bad(e)}})};
   return async(store,mode,fn)=>{for(let k=0;k<2;k++){const r=await once(store,mode,fn);if(r.ok)return r.v;const old=P;P=null;if(old)old.then(d=>{try{d&&d.close()}catch(e){}});await new Promise(r=>setTimeout(r,150))}return null}};
-const idbOp=openDB('shot-tracer',2,['videos','exports','train']),edOp=openDB('shot-tracer-edits',1,['projects']);
+const idbOp=openDB('shot-tracer',2,['videos','exports','train']),edOp=openDB('shot-tracer-edits',1,['projects']),ptOp=openDB('shot-tracer-clips',1,['parts']);
 const idbPut=(st,k,v)=>idbOp(st,'readwrite',o=>{o.put(v,k)});
 const idbGet=(st,k)=>idbOp(st,'readonly',o=>o.get(k));
 const idbDel=(st,k)=>idbOp(st,'readwrite',o=>{o.delete(k)});
+/* Clips. iPhones sometimes refuse to store a picked video in one piece, or hand back one that can't be read. So every
+   stored clip is read back to check it, and there's a second way: plain chunks. Small (trimmed) clips are kept both ways. */
+const CHUNK=4*1048576,canRead=async b=>{try{if(!b||!b.size)return false;const h=await b.slice(0,64).arrayBuffer(),t=await b.slice(-64).arrayBuffer();return h.byteLength>0&&t.byteLength>0}catch(e){return false}};
+const ptKeys=id=>IDBKeyRange.bound(id+':',id+':\uffff');
+async function putParts(id,f,onp){const gen=Date.now().toString(36),n=Math.ceil(f.size/CHUNK);
+  try{for(let i=0;i<n;i++){const d=await f.slice(i*CHUNK,(i+1)*CHUNK).arrayBuffer();if(!await ptOp('parts','readwrite',o=>{o.put(d,id+':'+gen+':'+i)}))throw 0;onp&&onp((i+1)/n)}
+    if(!await ptOp('parts','readwrite',o=>{o.put({gen,n,size:f.size,type:f.type,name:f.name||'clip.mp4'},id)}))throw 0}
+  catch(e){await ptOp('parts','readwrite',o=>{o.delete(IDBKeyRange.bound(id+':'+gen+':',id+':'+gen+':\uffff'))});return false}
+  // the new copy is complete: clear older ones
+  await ptOp('parts','readwrite',o=>{o.delete(IDBKeyRange.bound(id+':',id+':'+gen,false,true));o.delete(IDBKeyRange.bound(id+':'+gen+';',id+':\uffff'))});return true}
+const delParts=id=>ptOp('parts','readwrite',o=>{o.delete(id);o.delete(ptKeys(id))});
+async function getParts(id){const h=await ptOp('parts','readonly',o=>o.get(id));if(!h||!h.n)return null;const a=[];
+  for(let i=0;i<h.n;i++){const d=await ptOp('parts','readonly',o=>o.get(id+':'+h.gen+':'+i));if(!d)return null;a.push(new Blob([d]))}
+  const f=new File(a,h.name,{type:h.type});return f.size===h.size?f:null}
+async function putClip(id,f,onp){
+  const small=f.size<80*1048576;let ok=!!await idbPut('videos',id,f);
+  if(ok){const b=await idbGet('videos',id);ok=!!b&&b.size===f.size&&await canRead(b)}
+  if(ok){if(!small||!await putParts(id,f))await delParts(id);return 'whole'}
+  const why=DBERR;if(await putParts(id,f,onp)){await idbDel('videos',id);tlog('Clip stored in pieces ('+why+')');return 'pieces'}
+  return ''}
+async function getClip(id){const b=await idbGet('videos',id);if(await canRead(b))return b;const c=await getParts(id);
+  if(b||c)tlog(c?'Clip opened from the pieces':'Stored clip could not be read');return c}
+
 let CDB=null,UID=null,AS=null;
 const cloud=(async()=>{
   for(let i=0;i<50&&!window.claude;i++)await new Promise(r=>setTimeout(r,100));
@@ -441,10 +476,10 @@ const lsWrite=a=>{try{localStorage.setItem(LSK,JSON.stringify(a));return true}ca
 const lsPut=p=>{p=EDITS[p.id]=JSON.parse(JSON.stringify(p));const a=lsRaw();a[p.id]=p;let ok=lsWrite(a);if(!ok){a[p.id]={...p,thumb:''};ok=lsWrite(a)}
   const db=edOp('projects','readwrite',o=>{o.put(p,p.id)});return ok?Promise.resolve(true):db.then(r=>!!r)};
 const lsDel=id=>{delete EDITS[id];const a=lsRaw();delete a[id];lsWrite(a);return edOp('projects','readwrite',o=>{o.delete(id)})};
-const editsReady=edOp('projects','readonly',o=>o.getAll()).then(l=>{for(const p of l||[])if(p&&p.id&&!EDITS[p.id])EDITS[p.id]=p});
+const editsReady=Promise.race([edOp('projects','readonly',o=>o.getAll()),new Promise(r=>setTimeout(r,4000))]).then(l=>{for(const p of l||[])if(p&&p.id&&!EDITS[p.id])EDITS[p.id]=p});
 // which project is open, so the app can put you back where you were
 const LSO='tracerOpen',openGet=()=>{try{return JSON.parse(localStorage.getItem(LSO)||'null')}catch(e){return null}};
-const openSet=o=>{try{o?localStorage.setItem(LSO,JSON.stringify(o)):localStorage.removeItem(LSO)}catch(e){}};
+const openSet=o=>{try{o?localStorage.setItem(LSO,JSON.stringify(o)):localStorage.removeItem(LSO)}catch(e){}edOp('projects','readwrite',q=>{q.put({open:o||null,at:o?o.at:Date.now()},'_open')})};
 const markOpen=()=>{if(S.pid&&!$('editor').hidden){const o=openGet()||{};openSet({id:S.pid,step:W.step,t:$('stage').hidden?(o.id===S.pid?o.t:null):vid.currentTime,at:Date.now(),tries:o.id===S.pid?o.tries||0:0})}};
 const col=()=>CDB&&UID?CDB.collection('data/users/'+UID):null;
 let saving=false;
@@ -459,11 +494,22 @@ const newId=()=>'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,7
 const cleanName=n=>(n||'clip').replace(/\.[^.]+$/,'').replace(/[^\w\- ]+/g,'').trim()||'clip';
 function snapshot(){
   return {id:S.pid,name:S.name,created:S.created||Date.now(),videoName:S.vname||'',videoSize:S.vsize||0,thumb:S.thumb||'',exp:S.exp||null,conv:S.conv||null,vc:S.vc||null,trimmed:S.trimmed||null,
-    set:{impact:S.impact,ball:S.ball,land:S.land,apex:S.apex,trail:S.trail,tin:S.tin||0,tout:S.tout||0,trimSet:!!S.trimSet,landTimed:!!S.landTimed,ctrl:S.ctrl||null,landBack:S.landBack||null,dir:S.dir||0,bend:S.bend||0,hang:S.hang,color:S.color,width:S.width,fade:S.fade,tail:S.tail,height:S.height,follow:S.follow,style:S.style,label:S.label,card:{...S.card},map:{...S.map},ai:S.ai||null}};
+    set:{cutA:S.cutA??null,cutB:S.cutB??null,impact:S.impact,ball:S.ball,land:S.land,apex:S.apex,trail:S.trail,tin:S.tin||0,tout:S.tout||0,trimSet:!!S.trimSet,landTimed:!!S.landTimed,ctrl:S.ctrl||null,landBack:S.landBack||null,dir:S.dir||0,bend:S.bend||0,hang:S.hang,color:S.color,width:S.width,fade:S.fade,tail:S.tail,height:S.height,follow:S.follow,style:S.style,label:S.label,card:{...S.card},map:{...S.map},ai:S.ai||null}};
 }
 let lastJ='',NOCLIP=null;
 // keep the clip on the device, and be honest if it didn't fit
-async function keepClip(id,f){const ok=await idbPut('videos',id,f);if(ok){if(NOCLIP===id)NOCLIP=null}else NOCLIP=id;return ok}
+// one save at a time; a newer clip for the same project replaces one still waiting
+let KQ=Promise.resolve();const KLAST={};
+function keepClip(id,f){KLAST[id]=f;const r=KQ.then(()=>KLAST[id]===f?saveClip(id,f):true);KQ=r.catch(()=>{});return r}
+async function saveClip(id,f){const box=$('clipSt'),t0=Date.now(),here=()=>S.pid===id,say=(t,bad)=>{if(here()){box.textContent=t;box.hidden=!t;box.classList.toggle('bad',!!bad)}};
+  const tm=setTimeout(()=>say('Saving your clip on this phone… stay in the app for a moment.'),500);let how='';CLIPBUSY=id;
+  try{how=await putClip(id,f,v=>{clearTimeout(tm);say(`Saving your clip on this phone… ${Math.round(v*100)}%. Stay in the app for a moment.`)})}catch(e){DBERR=e.name||DBERR}
+  clearTimeout(tm);if(CLIPBUSY===id)CLIPBUSY=null;
+  if(how){if(NOCLIP===id)NOCLIP=null;say('');tlog(`Clip saved (${mb(f.size)}, ${((Date.now()-t0)/1000).toFixed(1)} s)`)}
+  else{NOCLIP=id;let free='';try{const e=await navigator.storage.estimate();free=`, ${mb(e.usage)} used of ${mb(e.quota)}`}catch(e){}
+    tlog(`CLIP NOT SAVED: ${DBERR}, ${mb(f.size)}${free}`);say('This phone would not store this clip'+(/quota/i.test(DBERR)?' because the app’s storage is full. Delete old projects to make room.':'.')+' Your edits still save, but you’d have to pick the video again if the app closes.',true)}
+  return !!how}
+let CLIPBUSY=null;
 async function autosave(force){
   if(!S.pid||saving)return;const p=snapshot(),j=JSON.stringify(p);
   if(!force&&j===lastJ)return;lastJ=j;p.updated=Date.now();saving=true;
@@ -471,18 +517,23 @@ async function autosave(force){
   if(ok==='no')lastJ='';// try again on the next round
   $('saved').textContent=ok==='no'?'NOT saved: this phone’s storage is full. Delete old projects to make room.':NOCLIP===p.id?'Edits saved. The clip itself didn’t fit in this phone’s storage.':ok?'Saved':'Saved on this device';
 }
+const logTxt=n=>'Version '+VER+'\n'+logGet().slice(-n).join('\n');
+$('about').ontoggle=()=>{if($('about').open)$('aboutLog').textContent=logTxt(40)};
+// an app left open keeps running the old version: offer the new one on Home
+let verAt=0;async function newVer(){if(!/github\.io$|^localhost$/.test(location.hostname)||Date.now()-verAt<60000)return;verAt=Date.now();
+  try{const t=await (await fetch(location.pathname,{cache:'no-store'})).text(),m=t.match(/const VER='([^']+)'/);$('upd').hidden=!(m&&m[1]!==VER)}catch(e){}}
+$('updGo').onclick=async()=>{try{await fetch(location.pathname,{cache:'reload'})}catch(e){}location.reload()};
 setInterval(()=>{if(!$('editor').hidden&&!S.exporting){autosave();markOpen()}},1500);
 // leaving the app: save right now, the phone may shut the page down while it's away
-const leaving=()=>{if(S.pid&&!$('editor').hidden){const p=snapshot();p.updated=Date.now();lsPut(p);markOpen()}};
+const leaving=()=>{if(S.pid&&!$('editor').hidden&&document.hidden)tlog('Left the app'+(CLIPBUSY?' WHILE THE CLIP WAS STILL SAVING':''));if(S.pid&&!$('editor').hidden){const p=snapshot();p.updated=Date.now();lsPut(p);markOpen()}};
 addEventListener('pagehide',leaving);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)leaving();else setTimeout(checkClip,400)});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)leaving();else{tlog('Came back');setTimeout(checkClip,400);newVer()}});
 // back in the app: if the phone let go of the clip, load it again from storage
-async function revive(){const id=S.pid;if(!id)return false;const b=await idbGet('videos',id);if(!b||S.pid!==id)return false;
-  try{await b.slice(0,64).arrayBuffer()}catch(e){return false}if(S.pid!==id)return false;
+async function revive(){const id=S.pid;if(!id)return false;const b=await getClip(id);if(!b||S.pid!==id)return false;tlog('Phone let go of the clip, loaded it again');
   const o=openGet(),t=vid.currentTime||(o&&o.id===id&&o.t)||0;setVideo(b);vid.addEventListener('loadedmetadata',()=>{vid.currentTime=Math.min(vid.duration||t,t)},{once:true});return true}
 async function checkClip(){if(!S.pid||!S.src||S.exporting||S.converting||$('editor').hidden||$('stage').hidden)return;const src=S.src;let ok=!vid.error;
   if(ok)try{await src.slice(0,64).arrayBuffer()}catch(e){ok=false}
-  if(!ok&&S.src===src)await revive();else if(ok&&NOCLIP===S.pid)keepClip(S.pid,src)}
+  if(!ok&&S.src===src)await revive();else if(ok&&NOCLIP===S.pid&&!CLIPBUSY)keepClip(S.pid,src)}
 function makeThumb(src,t){
   try{const W=240,H=Math.round(W*(src.videoHeight||src.height)/(src.videoWidth||src.width))||320,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
     g.drawImage(src,0,0,W,H);if(t!=null){drawTracer(g,W,H,t);drawCard(g,W,H,t,null);drawMap(g,W,H,t)}return c.toDataURL('image/jpeg',.6)}catch(e){return ''}
@@ -647,7 +698,7 @@ async function trimClip(){
     S.trimmed={from:K+((S.trimmed&&S.trimmed.from)||0),to:b+((S.trimmed&&S.trimmed.from)||0)};S.cutA=S.cutB=null;S.vsize=file.size;S.tin=Math.max(0,a-K);S.tout=b-K;S.trimSet=a-K>.05;
     setVideo(file);vid.addEventListener('loadedmetadata',()=>{vid.currentTime=clamp(a-K,0,vid.duration)},{once:true});
     pg.value=1;st(`Trimmed to ${(b-K).toFixed(1)} s. Now mark the impact.`);
-    await keepClip(S.pid,file);await autosave(true);
+    {const id=S.pid,p=snapshot();p.updated=Date.now();await lsPut(p);await keepClip(id,file);if(S.pid===id)await autosave(true)}
     if(S.impact==null){S.mode='impact'}
   }catch(e){st('Trim failed: '+(e&&e.message?e.message:'unknown error')+'. You can still work on the full clip.')}
   finally{S.converting=false;pg.hidden=true;ui()}
@@ -706,7 +757,7 @@ async function cloudCopy(){
     }
     if(off>0)applyFit();
     S.vc={id:r.id,off,size:data.size};
-    if(off>0)idbPut('videos',pid,data);
+    if(off>0)keepClip(pid,data);
     await autosave(true);say('Saved, clip included');
   }catch(e){say('Clip saved on this device only')}
   finally{S.cloudBusy=false}
@@ -754,7 +805,7 @@ async function renderHome(){trainUI();if(typeof renderReels==='function')renderR
 }
 async function deleteProject(p){
   lsDel(p.id);const c=col();if(c){try{await c.doc(p.id).delete()}catch(e){}}
-  await idbDel('videos',p.id);await idbDel('exports',p.id);
+  await idbDel('videos',p.id);await delParts(p.id);await idbDel('exports',p.id);
   if(p.exp&&p.exp.kind==='asset'&&AS){try{await AS.delete(p.exp.id)}catch(e){}}
   if(p.vc&&p.vc.id&&AS){try{await AS.delete(p.vc.id)}catch(e){}}
   renderHome();
@@ -768,7 +819,7 @@ function setVideo(blob){
   $('err').hidden=true;$('relink').hidden=true;$('stage').hidden=false;vid.src=S.url;vid.load();ui();
 }
 async function newProject(f){
-  if(!f)return;openSet(null);S._refit=null;
+  if(!f)return;openSet(null);S._refit=null;$('clipSt').hidden=true;tlog('New clip, '+mb(f.size));
   Object.assign(S,{conv:null,pid:newId(),created:Date.now(),name:cleanName(f.name),vname:f.name||'',vsize:f.size||0,thumb:'',exp:null,
     impact:null,ball:null,apex:null,land:null,trail:[],ai:null,mode:'impact',trimSet:false,landTimed:false,tin:0,tout:0,ctrl:null,landBack:null,_mopen:false,_msig:null,dir:0,bend:0,fit:null,sel:null,vc:null,cutA:null,cutB:null,trimmed:null});
   // carry the scorecard on to the next shot until the hole is finished (a score entered); otherwise start clean
@@ -786,15 +837,17 @@ async function newProject(f){
   if(!ok)$('hnote').textContent='Heads up: this device wouldn’t store the video itself, so you’ll pick it again when you reopen. Your edits still save.';
   await autosave(true);
 }
-function needClip(){$('stage').hidden=true;$('conv').hidden=true;$('relink').hidden=false;
+// edits were made on the trimmed clip but this is the original: move them to the same moments in the full video
+const refitFor=(f,id,cut,was)=>()=>{if(cut&&f.size!==was&&S.pid===id&&vid.duration>cut.to-cut.from+.3){const k=cut.from;if(S.impact!=null)S.impact+=k;S.trail=S.trail.map(q=>({...q,t:q.t+k}));S.tin=(S.tin||0)+k;S.tout=(S.tout||0)+k;S.trimSet=true;S.trimmed=null;S.vsize=f.size;S.cutA=cut.from;S.cutB=Math.min(cut.to,vid.duration);if(S.land)applyFit()}};
+function needClip(){tlog('Asked for the video again ('+(DBERR||'nothing stored')+')');$('relinkLog').textContent=logTxt(8);$('stage').hidden=true;$('conv').hidden=true;$('relink').hidden=false;
   $('relinkMsg').textContent=`Your edits are safe, but this phone no longer has the clip${S.vname?' ('+S.vname+')':''}. Choose the same video again and your edits go back on it.`+(S.trimmed?' The original, untrimmed video is fine too.':'');ui()}
 async function openProject(p,again){
-  if(!again)openSet(null);S._refit=null;S.src=null;
+  if(!again)openSet(null);S._refit=null;S.src=null;$('clipSt').hidden=true;
   Object.assign(S,{trimmed:p.trimmed||null,cutA:null,cutB:null,vc:p.vc||null,conv:p.conv||null,pid:p.id,created:p.created,name:p.name||'Untitled',vname:p.videoName||'',vsize:p.videoSize||0,thumb:p.thumb||'',exp:p.exp||null,mode:null});
   const st=p.set||{};
   S.ctrl=null;S.sel=null;
   S.dir=0;S.bend=0;S.landBack=st.landBack||null;S._mopen=true;
-  S.ai=null;for(const k of ['ctrl','dir','bend','impact','ball','land','apex','tin','tout','trimSet','landTimed','hang','color','width','fade','tail','height','follow','style','label','ai'])if(k in st)S[k]=st[k];
+  S.ai=null;for(const k of ['cutA','cutB','ctrl','dir','bend','impact','ball','land','apex','tin','tout','trimSet','landTimed','hang','color','width','fade','tail','height','follow','style','label','ai'])if(k in st)S[k]=st[k];
   S.trail=Array.isArray(st.trail)?st.trail:[];
   S.carried=false;if(st.card)Object.assign(S.card,st.card);
   S.map={show:false,shape:'straight',img:null,tee:null,green:null,land:null,carry:null,yds:null,par:null,...(st.map||{})};if(typeof mapLoad==='function')mapLoad();
@@ -803,22 +856,20 @@ async function openProject(p,again){
   lastJ=JSON.stringify(snapshot());
   showEditor();resetExportUI();syncControls();
   $('stage').hidden=true;$('relink').hidden=true;
-  let blob=await idbGet('videos',p.id);
+  let blob=await getClip(p.id);
   if(!blob&&S.vc&&S.vc.id){
     $('saved').textContent='Loading your clip…';
-    try{const r=await fetch(blobURL(S.vc.id));if(r.ok){blob=await r.blob();if(blob.size){blob=new File([blob],cleanName(S.vname)+'.mp4',{type:'video/mp4'});idbPut('videos',p.id,blob)}else blob=null}}catch(e){blob=null}
+    try{const r=await fetch(blobURL(S.vc.id));if(r.ok){blob=await r.blob();if(blob.size){blob=new File([blob],cleanName(S.vname)+'.mp4',{type:'video/mp4'});keepClip(p.id,blob)}else blob=null}}catch(e){blob=null}
     $('saved').textContent='';
   }
   if(S.pid!==p.id)return;// went Home or opened another one while it loaded
-  if(blob){setVideo(blob);vid.addEventListener('loadedmetadata',()=>{if(S.impact!=null)vid.currentTime=Math.min(vid.duration,S.land?S.impact+S.hang:S.impact);if(vid.videoWidth)setTimeout(cloudCopy,800)},{once:true})}
+  if(blob){S._refit=refitFor(blob,p.id,S.trimmed,S.vsize);setVideo(blob);vid.addEventListener('loadedmetadata',()=>{if(S.impact!=null)vid.currentTime=Math.min(vid.duration,S.land?S.impact+S.hang:S.impact);if(vid.videoWidth)setTimeout(cloudCopy,800)},{once:true})}
   else needClip();
   if(p.exp)showSavedExport(p.exp);
 }
 $('file').addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';newProject(f)});
 $('file2').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const id=S.pid,cut=S.trimmed,was=S.vsize;S.vname=f.name;S.vsize=f.size;
-  // edits were made on the trimmed clip but this is the original: move them to the same moments in the full video
-  const refit=()=>{if(cut&&f.size!==was&&S.pid===id&&vid.duration>cut.to-cut.from+.3){const k=cut.from;if(S.impact!=null)S.impact+=k;S.trail=S.trail.map(q=>({...q,t:q.t+k}));S.tin=(S.tin||0)+k;S.tout=(S.tout||0)+k;S.trimSet=true;S.trimmed=null;if(S.land)applyFit()}};
-  S._refit=refit;setVideo(f);vid.addEventListener('loadedmetadata',()=>{if(S.impact!=null)vid.currentTime=Math.min(vid.duration,S.impact+(S.land?S.hang:0))},{once:true});vid.addEventListener('loadeddata',()=>{if(vid.videoWidth)setTimeout(cloudCopy,800)},{once:true});await keepClip(id,f);if(S.pid===id)autosave(true)});
+  S._refit=refitFor(f,id,cut,was);setVideo(f);vid.addEventListener('loadedmetadata',()=>{if(S.impact!=null)vid.currentTime=Math.min(vid.duration,S.impact+(S.land?S.hang:0))},{once:true});vid.addEventListener('loadeddata',()=>{if(vid.videoWidth)setTimeout(cloudCopy,800)},{once:true});await keepClip(id,f);if(S.pid===id)autosave(true)});
 const drop=$('drop');
 drop.addEventListener('click',e=>{e.preventDefault();$('file').click()});
 for(const el of [drop,$('home')]){
@@ -988,7 +1039,7 @@ async function useCloudCopy(){
   if(!(S.vc&&S.vc.id)||S.cloudTried===S.pid)return false;S.cloudTried=S.pid;const pid=S.pid;
   $('saved').textContent='Loading the saved copy of your clip…';
   try{const r=await fetch(blobURL(S.vc.id));if(!r.ok)throw 0;let b=await r.blob();if(!b.size||S.pid!==pid)throw 0;
-    b=new File([b],cleanName(S.vname||'clip')+'.mp4',{type:'video/mp4'});idbPut('videos',pid,b);
+    b=new File([b],cleanName(S.vname||'clip')+'.mp4',{type:'video/mp4'});keepClip(pid,b);
     $('conv').hidden=true;setVideo(b);$('saved').textContent='';return true}
   catch(e){$('saved').textContent='';return false}
 }
@@ -2561,9 +2612,10 @@ function syncControls(){if(typeof shapeUI==="function")shapeUI();
 }
 ui();
 // The phone shut the app down while you were away: open the same project again, at the same step and moment.
-(async()=>{const o=openGet();if(o&&o.id&&Date.now()-o.at<864e5&&(o.tries||0)<3){
+(async()=>{newVer();let o=openGet();const o2=await Promise.race([edOp('projects','readonly',q=>q.get('_open')),new Promise(r=>setTimeout(r,2500))]);if(o2&&o2.at>((o&&o.at)||0))o=o2.open;if(S.pid)return;
+  if(o&&o.id&&Date.now()-o.at<864e5&&(o.tries||0)<3){
     openSet({...o,tries:(o.tries||0)+1});await editsReady;let p=lsAll()[o.id];if(!p&&window.claude){await cloud;p=(await listProjects()).find(q=>q.id===o.id)}
-    if(p&&!S.pid&&$('editor').hidden){await openProject(p,true);
+    if(p&&!S.pid&&$('editor').hidden){tlog('Reopening your last project');await openProject(p,true);
       if(!$('stage').hidden){const go=()=>{if(S.pid!==o.id)return;if(o.step)wGo(o.step);if(o.t!=null)setTimeout(()=>{if(S.pid===o.id)vid.currentTime=Math.min(vid.duration||o.t,o.t)},60);$('saved').textContent='Picked up where you left off'};
         if(vid.readyState>=1)go();else vid.addEventListener('loadedmetadata',()=>setTimeout(go,0),{once:true});
         setTimeout(()=>{const q=openGet();if(q&&q.id===o.id)openSet({...q,tries:0})},5000)}
