@@ -393,7 +393,7 @@ details.wmap summary{font-weight:600;cursor:pointer;min-height:32px;display:flex
   </section>
   <section id="s4" class="off">
     <h3>Export</h3>
-    <p>It exports the part you set on the Trim step: <b id="trimV2"></b>. It records in real time, so keep this tab open.</p>
+    <p>It exports the part you set on the Trim step: <b id="trimV2"></b>. Keep the app open until it’s done.</p>
     <label class="f" id="trimLab">Part to export <span id="trimV"></span></label>
     <div class="row" style="margin-bottom:10px"><button id="setIn">Start here</button><button id="setOut">End here</button><button id="trimAll">Whole video</button></div>
     <div class="row"><button id="exp" class="go">Export video</button><button id="new">All videos</button></div>
@@ -427,7 +427,7 @@ let DL;const getDL=async()=>{if(DL!==undefined)return DL;try{DL=window.claude?aw
 setTimeout(getDL,0);
 
 /* ---------- version and a short activity log (shown under Home → App details) ---------- */
-const VER='2026-12-31 f';$('verTxt').textContent=VER;
+const VER='2026-12-31 g';$('verTxt').textContent=VER;
 const logGet=()=>{try{return JSON.parse(localStorage.getItem('tracerLog')||'[]')||[]}catch(e){return []}};
 const tlog=m=>{try{const l=logGet();l.push(new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit',second:'2-digit'})+' '+m);localStorage.setItem('tracerLog',JSON.stringify(l.slice(-40)))}catch(e){}};
 const mb=n=>(n/1048576).toFixed(0)+' MB';let DBERR='';
@@ -2138,14 +2138,76 @@ function ui(){
 
 /* ---------- export ---------- */
 const MIMES=['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
-$('exp').onclick=async()=>{
-  if(!S.land||S.exporting)return;
-  const st=$('s4st');st.className='st';
-  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){st.textContent="This browser can't record video. Try Chrome or Safari.";return}
-  S.exporting=true;S.mode=null;vid.pause();ui();$('sndRow').hidden=true;
-  if(S.sync){try{await FF.deleteFile(S.sync.rp)}catch(e){}S.sync=null}
-  $('out').hidden=true;$('save').hidden=true;
-  const pg=$('pg');pg.hidden=false;pg.value=0;st.textContent='Getting ready…';
+/* Frame by frame: every picture of the clip is drawn, checked off and encoded in order, so a stall on the phone can only make
+   the export slower, never freeze the video. The clip plays (muted) to go fast; any picture it skips is fetched by seeking. */
+const nap=ms=>new Promise(r=>setTimeout(r,ms));
+async function exportFrames(mkDraw,T0,T1,st){
+  if(!window.VideoEncoder||!window.VideoFrame||!FR||!('requestVideoFrameCallback' in HTMLVideoElement.prototype))throw new Error('not supported here');
+  const F=FR.t,len=FR.len,ev=document.createElement('video');let off=FR.off,enc=null,wake=null;
+  ev.muted=true;ev.playsInline=true;ev.preload='auto';ev.style.cssText='position:fixed;left:0;bottom:0;width:4px;height:4px;opacity:.01;pointer-events:none';document.body.append(ev);
+  const t00=performance.now(),count={gaps:0,stalls:0};
+  try{
+    ev.src=S.url;const first=ev.play().then(()=>ev.pause()).catch(()=>{});await Promise.race([first,nap(3000)]);
+    for(let k=0;ev.readyState<2;k++){if(k>150)throw new Error('clip did not load');await nap(100)}
+    try{wake=await navigator.wakeLock.request('screen')}catch(e){}
+    try{await document.fonts.ready}catch(e){}
+    const sc=Math.min(1,1920/Math.max(ev.videoWidth,ev.videoHeight)),W=Math.round(ev.videoWidth*sc/2)*2,H=Math.round(ev.videoHeight*sc/2)*2,c=document.createElement('canvas');c.width=W;c.height=H;
+    const g=c.getContext('2d'),draw=mkDraw(ev,g,c,W,H),near=m=>{let i=frAt(m-off);if(i+1<F.length&&F[i+1]+off-m<m-off-F[i])i++;return i};
+    const i0=frAt(T0-off+.0005);let i1=i0;while(i1+1<F.length&&F[i1+1]+off<T1-.0005)i1++;const total=i1-i0+1;if(total<2)throw new Error('too short');
+    let cfg=null;const base={width:W,height:H,bitrate:len<.025?18e6:12e6,framerate:Math.round(1/len),avc:{format:'avc'}};
+    for(const codec of ['avc1.64002a','avc1.640028','avc1.4d002a','avc1.42002a','avc1.640033'])try{if((await VideoEncoder.isConfigSupported({...base,codec})).supported){cfg={...base,codec};break}}catch(e){}
+    if(!cfg)throw new Error('no encoder');
+    const out=[];let desc=null,bad=null;
+    enc=new VideoEncoder({output:(k,m)=>{const d=new Uint8Array(k.byteLength);k.copyTo(d);out.push({d,pts:k.timestamp,key:k.type==='key'});if(m&&m.decoderConfig&&m.decoderConfig.description&&!desc){const q=m.decoderConfig.description;desc=q instanceof ArrayBuffer?new Uint8Array(q.slice(0)):new Uint8Array(q.buffer.slice(q.byteOffset,q.byteOffset+q.byteLength))}},error:e=>{bad=e}});enc.configure(cfg);
+    let next=i0;const us=i=>Math.round((F[i]-F[i0])*1e6);
+    const put=i=>{if(bad)throw bad;draw(F[i]+off);const fr=new VideoFrame(c,{timestamp:us(i),duration:Math.round(len*1e6)});enc.encode(fr,{keyFrame:(i-i0)%60===0});fr.close();next=i+1;if((next-i0)%15===0)st.textContent=`Making your video… ${Math.round((next-i0)/total*100)}%`};
+    // put picture i on screen and wait until it's really there
+    const show=i=>new Promise(res=>{let over=false,tm=null;const done=()=>{if(over)return;over=true;clearTimeout(tm);res()},cb=(n,md)=>{if(over)return;if(!learned&&i===i0){let k=frAt(md.mediaTime);if(k+1<F.length&&F[k+1]-md.mediaTime<md.mediaTime-F[k])k++;const d=md.mediaTime-F[k];if(k===i0&&Math.abs(d)<len*.51)off=d;learned=true}if(near(md.mediaTime)===i)done();else ev.requestVideoFrameCallback(cb)};
+      ev.requestVideoFrameCallback(cb);ev.addEventListener('seeked',()=>{tm=setTimeout(done,300)},{once:true});setTimeout(done,4000);ev.currentTime=Math.min(ev.duration||1e9,F[i]+off+Math.min(.004,len*.2))});
+    let learned=false,rate=1,stuck=0,seekOnly=false;await show(i0);put(i0);
+    while(next<=i1){
+      st.textContent=`Making your video… ${Math.round((next-i0)/total*100)}%`;
+      while(document.hidden)await nap(300);// away from the app: wait, then carry on from the same picture
+      let r='step';const from=next;
+      if(!seekOnly){
+        ev.playbackRate=rate;
+        r=await new Promise((res,rej)=>{let over=false,tm=null;const done=x=>{if(over)return;over=true;clearTimeout(tm);ev.removeEventListener('ended',end);ev.pause();res(x)},end=()=>done('stall'),arm=()=>{clearTimeout(tm);tm=setTimeout(end,600/rate)};
+          const cb=(n,md)=>{if(over)return;try{const i=near(md.mediaTime);if(i>next)return done(i);if(i===next){put(i);arm()}if(next>i1||enc.encodeQueueSize>10)return done('full');ev.requestVideoFrameCallback(cb)}catch(e){over=true;clearTimeout(tm);ev.pause();rej(e)}};
+          ev.addEventListener('ended',end);ev.requestVideoFrameCallback(cb);arm();ev.play().catch(()=>done('stall'))});
+        if(next>from)stuck=0;
+      }
+      if(typeof r==='number'){count.gaps++;if(next-from<12)rate=Math.max(.25,rate*.7);for(const to=Math.min(r,i1);next<=to;){await show(next);put(next)}}
+      else if(r!=='full'&&next<=i1){if(r==='stall'){count.stalls++;if(next===from&&++stuck>3)seekOnly=true}await show(next);put(next)}
+      for(let k=0;enc.encodeQueueSize>4&&!bad;k++){if(k>1500)throw new Error('encoder stuck');await nap(10)}
+      if(bad)throw bad;
+    }
+    await enc.flush();if(bad)throw bad;if(out.length!==total||!desc)throw new Error(`${out.length} of ${total} frames`);
+    const blob=mp4Of(out,desc,W,H,Math.round(len*1e6));
+    tlog(`Export: ${total} frames in ${((performance.now()-t00)/1000).toFixed(0)} s, ${count.gaps} skips and ${count.stalls} stalls repaired`);
+    return {blob,t0:F[i0]+off,span:F[i1]-F[i0]+len};
+  }finally{try{if(enc&&enc.state!=='closed')enc.close()}catch(e){}try{wake&&wake.release()}catch(e){}ev.pause();ev.removeAttribute('src');ev.load();ev.remove()}
+}
+// wraps encoded pictures into an MP4, each with its own exact time
+function mp4Of(fr,desc,W,H,dur){
+  const TS=1e6,n=fr.length,P=fr.map(f=>f.pts).sort((a,b)=>a-b),sh=Math.max(0,...fr.map((f,i)=>P[i]-f.pts)),D=P.map((p,i)=>i+1<n?P[i+1]-p:dur),tot=P[n-1]+dur;
+  const u32=(...v)=>{const b=new Uint8Array(v.length*4),d=new DataView(b.buffer);v.forEach((x,i)=>d.setUint32(i*4,x>>>0));return b},u16=(...v)=>{const b=new Uint8Array(v.length*2),d=new DataView(b.buffer);v.forEach((x,i)=>d.setUint16(i*2,x));return b},str=t=>Uint8Array.from(t,c=>c.charCodeAt(0));
+  const cat=a=>{const b=new Uint8Array(a.reduce((x,y)=>x+y.length,0));let o=0;for(const x of a){b.set(x,o);o+=x.length}return b},box=(t,...a)=>{const b=cat(a);return cat([u32(b.length+8),str(t),b])};
+  const mat=u32(65536,0,0,0,65536,0,0,0,1073741824),runs=v=>{const r=[];for(const x of v){if(r.length&&r[r.length-1]===x)r[r.length-2]++;else r.push(1,x)}return r};
+  const ct=fr.map((f,i)=>f.pts-P[i]+sh),cr=runs(ct),dr=runs(D),keys=fr.map((f,i)=>f.key?i+1:0).filter(Boolean),size=fr.map(f=>f.d.length);
+  const ftyp=box('ftyp',str('isom'),u32(512),str('isomiso2avc1mp41')),moov=at=>box('moov',
+    box('mvhd',u32(0,0,0,1000,Math.round(tot/1000),65536),u16(256,0),u32(0,0),mat,u32(0,0,0,0,0,0,2)),
+    box('trak',box('tkhd',u32(3,0,0,1,0,Math.round(tot/1000),0,0,0,0),mat,u32(W*65536,H*65536)),
+      box('edts',box('elst',u32(0,1,Math.round(tot/1000),sh,65536))),
+      box('mdia',box('mdhd',u32(0,0,0,TS,tot),u16(0x55c4,0)),box('hdlr',u32(0,0),str('vide'),u32(0,0,0),str('Video\0')),
+        box('minf',box('vmhd',u32(1,0,0)),box('dinf',box('dref',u32(0,1),box('url ',u32(1)))),
+          box('stbl',box('stsd',u32(0,1),box('avc1',u32(0),u16(0,1),u32(0,0,0,0),u16(W,H),u32(0x480000,0x480000,0),u16(1),new Uint8Array(32),u16(24,65535),box('avcC',desc))),
+            box('stts',u32(0,dr.length/2,...dr)),...(sh?[box('ctts',u32(0,cr.length/2,...cr))]:[]),box('stss',u32(0,keys.length,...keys)),
+            box('stsc',u32(0,1,1,n,1)),box('stsz',u32(0,0,n,...size)),box('stco',u32(0,1,at)))))));
+  const at=ftyp.length+moov(0).length+8,all=size.reduce((a,b)=>a+b,0);
+  return new Blob([ftyp,moov(at),u32(all+8),str('mdat'),...fr.map(f=>f.d)],{type:'video/mp4'});
+}
+// the old way, used only when a browser can't do it frame by frame: plays the clip and records the screen
+async function exportLive(mkDraw,T0,T1,span,st,pg){
   const ev=document.createElement('video');ev.playsInline=true;ev.preload='auto';ev.src=S.url;
   let actx=null,dest=null;
   try{actx=new (window.AudioContext||window.webkitAudioContext)();const src=actx.createMediaElementSource(ev);dest=actx.createMediaStreamDestination();src.connect(dest)}catch(e){actx=null;ev.muted=true}
@@ -2156,11 +2218,8 @@ $('exp').onclick=async()=>{
     const sc=Math.min(1,1920/Math.max(ev.videoWidth,ev.videoHeight));
     const W=Math.round(ev.videoWidth*sc/2)*2,H=Math.round(ev.videoHeight*sc/2)*2;
     const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
-    const T0=S.tin||0,T1=Math.min(S.tout||ev.duration,ev.duration),span=Math.max(.1,T1-T0);
     await new Promise(r=>{ev.addEventListener('seeked',r,{once:true});ev.currentTime=T0});
-    let thumbT=S.impact!=null?S.impact+S.hang+.15:T0+(T1-T0)/2,newThumb='';
-    const marks=[];let r0=0;
-    const draw=t=>{if(r0)marks.push([performance.now()-r0,t]);g.drawImage(ev,0,0,W,H);drawTracer(g,W,H,t);drawCard(g,W,H,t,T0,T1);drawMap(g,W,H,t);pg.value=clamp((t-T0)/span,0,1);if(!newThumb&&t>=thumbT)newThumb=makeThumb(c,null)};
+    const marks=[];let r0=0,last=0,worst=0;const paint=mkDraw(ev,g,c,W,H),draw=t=>{if(r0){const n=performance.now()-r0;marks.push([n,t]);worst=Math.max(worst,n-last);last=n}paint(t)};
     draw(T0);
     const stream=c.captureStream(60);
     if(dest)for(const tr of dest.stream.getAudioTracks())stream.addTrack(tr);
@@ -2179,6 +2238,32 @@ $('exp').onclick=async()=>{
     const type=(rec.mimeType||mime||'video/webm').split(';')[0];let ext=type.includes('mp4')?'mp4':'webm';
     let blob=new Blob(chunks,{type});
     try{const fixed=await syncSound(blob,ext,marks,T0,span,st,pg);if(fixed)blob=fixed}catch(e){}
+    if(blob.type==='video/mp4')ext='mp4';
+    if(worst>500)tlog(`Export: picture stalled ${(worst/1000).toFixed(1)} s`);
+    return {blob,ext,warn:worst>500?' Heads up: the picture stalled for a moment while recording. Watch it, and export again if you see a freeze.':''};
+  }finally{ev.pause();ev.removeAttribute('src');ev.load();if(actx)actx.close().catch(()=>{})}
+}
+// the clip's own sound under the finished pictures; both start at the same moment, so nothing needs lining up
+async function addSound(blob,t0,span,st,pg){
+  if(!S.src)return blob;st.textContent='Adding the sound…';
+  await loadFF(m=>st.textContent=m,v=>pg.value=v);const path=await mountSrc(S.src),info=(await ffRun(['-hide_banner','-i',path])).join('\n');if(!/Audio:/.test(info))return blob;
+  const rp='/rec.mp4';await FF.writeFile(rp,new Uint8Array(await blob.arrayBuffer()));S.sync={rp,path,T0:t0,span,D:0,size:blob.size};
+  const r=await muxSound();if(!r)throw new Error('sound');return r}
+$('exp').onclick=async()=>{
+  if(!S.land||S.exporting)return;
+  const st=$('s4st');st.className='st';
+  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){st.textContent="This browser can't record video. Try Chrome or Safari.";return}
+  S.exporting=true;S.mode=null;vid.pause();ui();$('sndRow').hidden=true;
+  if(S.sync){try{await FF.deleteFile(S.sync.rp)}catch(e){}S.sync=null}
+  $('out').hidden=true;$('save').hidden=true;
+  const pg=$('pg');pg.hidden=false;pg.value=0;st.textContent='Getting ready…';
+  try{
+    const T0=S.tin||0,T1=Math.min(S.tout||vid.duration,vid.duration),span=Math.max(.1,T1-T0),thumbT=S.impact!=null?S.impact+S.hang+.15:T0+(T1-T0)/2;let newThumb='',warn='';
+    const mkDraw=(ev,g,c,W,H)=>t=>{g.drawImage(ev,0,0,W,H);drawTracer(g,W,H,t);drawCard(g,W,H,t,T0,T1);drawMap(g,W,H,t);pg.value=clamp((t-T0)/span,0,1);if(!newThumb&&t>=thumbT)newThumb=makeThumb(c,null)};
+    let blob=null,ext='mp4';
+    try{const r=await exportFrames(mkDraw,T0,T1,st);blob=r.blob;blob=await addSound(blob,r.t0,r.span,st,pg)}
+    catch(e){tlog('Export went the old way: '+(e&&e.message?e.message:'unknown'));blob=null;S.sync=null}
+    if(!blob){const r=await exportLive(mkDraw,T0,T1,span,st,pg);blob=r.blob;ext=r.ext;warn=r.warn}
     if(S.out)URL.revokeObjectURL(S.out.url);
     if(blob.type==='video/mp4')ext='mp4';
     S.out={blob,ext,url:URL.createObjectURL(blob)};
@@ -2192,9 +2277,10 @@ $('exp').onclick=async()=>{
     const dl=await getDL();
     if(dl){$('save').hidden=false;st.className='st ok';st.textContent=`Done: ${(blob.size/1048576).toFixed(1)} MB ${ext.toUpperCase()}.${kept} Check it, then save it to your device.`}
     else{st.className='st ok';st.textContent=`Done.${kept} Saving to your device isn't available in this view; open this page on claude.ai in a browser to save the ${ext.toUpperCase()}.`}
+    if(warn){st.className='st';st.textContent+=warn}
     if(ext==='webm')st.textContent+=' This browser recorded WebM; Instagram prefers MP4, so Safari or a recent Chrome gives the best file.';
   }catch(e){st.textContent='Export failed: '+(e&&e.message?e.message:'unknown error')+'. Try again, or try another browser.'}
-  finally{S.exporting=false;ev.pause();ev.removeAttribute('src');ev.load();if(actx)actx.close().catch(()=>{});ui()}
+  finally{S.exporting=false;ui()}
 };
 /* Puts the clip's original sound back under the recorded frames, lined up to when each frame was drawn,
    so the strike is heard on the frame it's seen. */
@@ -2250,7 +2336,7 @@ async function syncSound(rec,ext,marks,T0,span,st,pg){
     return await muxSound();
   }catch(e){S.sync=null;try{await FF.deleteFile(rp)}catch(x){}throw e}
 }
-let NUDGE=0;try{NUDGE=+localStorage.getItem('tracerNudge')||0}catch(e){}
+let NUDGE=0;try{NUDGE=+localStorage.getItem('tracerNudge2')||0}catch(e){}
 async function muxSound(){
   const y=S.sync;if(!y)return null;
   const D=y.D+NUDGE,T0=y.T0;
@@ -2272,7 +2358,7 @@ function sndShow(){const v=Math.round(NUDGE*1000);$('sndV').textContent=v?`${v>0
 let sndBusy=false;
 async function sndSet(v){
   if(sndBusy||!S.sync||S.exporting)return;sndBusy=true;
-  NUDGE=Math.round(v*100)/100;try{localStorage.setItem('tracerNudge',String(NUDGE))}catch(e){}sndShow();
+  NUDGE=Math.round(v*100)/100;try{localStorage.setItem('tracerNudge2',String(NUDGE))}catch(e){}sndShow();
   const st=$('s4st');st.className='st';st.textContent='Re-lining the sound…';
   for(const b of ['sndE','sndL','snd0','save'])$(b).disabled=true;
   try{
