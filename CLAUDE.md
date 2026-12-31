@@ -64,9 +64,6 @@ tell him what changed and how to see it.
     Walter Hall, Lake Spanaway and the clubs on his list.
   - Other map courses get Back/Middle/Forward tees worked out from the tee boxes on the map (`osmTeeSets`).
   - The Home Course is built in (`BUILT`, `OSM_HOME`) with Dynamite, Black, Gold, Blue and White tees.
-- **Map → video landing** (Landing step, `mLink`): `projectToVideo` needs one spot seen in both map and video to know where the
-  camera faced (`map.cal`). Either the green, or, when the green is out of the picture (doglegs), the fairway (`cal.fw`, `fwSpot`).
-  Marking the fairway as the green threw Lands far left. Unticking restores Lands (`map.was`). Test: `fairway.py`.
 - **Pin:** Extras → Hole map has a close-up of the green (`pinEd`, `pinDraw`). A placed pin is kept per hole (`map.pinM` in map
   metres, `map.pinD` for drawn or picture holes), carries to the next shot on that hole, and never moves Lands. Test: `pin.py`.
 - **Export** goes frame by frame (`exportFrames`: plays the clip muted, checks off every picture, seeks for any it skipped,
@@ -95,8 +92,9 @@ tell him what changed and how to see it.
   - Never pause, hover, jump or take a sharp turn.
   - After the last seen point, carry on in the ball's direction; don't bend straight to the landing spot.
   - Taps all the way to landing must be used (that was a bug).
-- **Lands never moves by itself.** Reopening a project, updated course data or a new landing time must not move it; with
-  the map placing it, it follows only a change he makes to the hole or map (`mapSig`). Test: `landkeep.py`.
+- **Lands never moves by itself.** Only his tap or drag in the video sets it (Done may carry it on past the frame, see
+  `flewPast`). The hole map never moves it: the "put the landing where the map says" option was removed at his request, since he
+  films from behind down the fairway. Old projects may still have `map.link`/`map.cal`; ignore them. Test: `landkeep.py`.
 - Hand taps beat the AI. Keep his taps when he re-marks the impact.
 - The trim start/end is the export range. Any clip length is fine.
 - Scorecard overlay: shot 1 fades in, later shots stay solid, the last shot of the hole fades out. Course, hole,
